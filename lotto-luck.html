@@ -2105,6 +2105,10 @@
                 <option value="damage">+Damage Rolls</option>
                 <option value="save">+All Saves</option>
                 <option value="initiative">+Initiative</option>
+                <option value="adv-attack">Advantage: Attack Rolls</option>
+                <option value="adv-spell-attack">Advantage: Spell Attacks</option>
+                <option value="adv-save">Advantage: Saving Throws</option>
+                <option value="adv-check">Advantage: Ability Checks</option>
               </select>
               <input type="number" id="bonus-value-input" class="mod-input" placeholder="+1" min="-5" max="10" style="width:60px;">
             </div>
@@ -3704,12 +3708,15 @@ function rollWeaponAttack(slotKey) {
   if (hadVowOfEnmity) { state.vowOfEnmity = false; saveCharState(); }
   const hadVexAdvantage = !!state.vexAdvantage || hadVowOfEnmity;
   if (state.vexAdvantage) { state.vexAdvantage = false; saveCharState(); }
-  // Combine ability-granted advantage (Vex/Vow/one-shots) with the roll-mode pill; adv+dis cancel
+  // Combine ability-granted advantage (Vex/Vow/one-shots), an equipped item's always-on
+  // advantage, and the roll-mode pill; advantage + disadvantage cancel out (5e rule)
+  const itemAdvName = itemGrantsAdvantage('attack') ? itemAdvantageSource('attack') : null;
   const { mode: pillMode, source: advSource } = consumeRollMode();
-  const wantAdv = hadVexAdvantage || pillMode === 'adv';
+  const wantAdv = hadVexAdvantage || pillMode === 'adv' || !!itemAdvName;
   const wantDis = pillMode === 'dis';
   const effMode = (wantAdv && wantDis) ? 'normal' : wantAdv ? 'adv' : wantDis ? 'dis' : 'normal';
-  const advNote = effMode === 'adv' ? ` · ⬆ Advantage${hadVowOfEnmity ? ' (Vow of Enmity)' : hadVexAdvantage ? ' (Vex)' : advSource ? ` (${advSource})` : ''}` : effMode === 'dis' ? ' · ⬇ Disadvantage' : (wantAdv && wantDis ? ' · adv+dis cancel' : '');
+  const advLabel = hadVowOfEnmity ? 'Vow of Enmity' : hadVexAdvantage ? 'Vex' : advSource || itemAdvName;
+  const advNote = effMode === 'adv' ? ` · ⬆ Advantage${advLabel ? ` (${advLabel})` : ''}` : effMode === 'dis' ? ' · ⬇ Disadvantage' : (wantAdv && wantDis ? ' · adv+dis cancel' : '');
   const mastery = hasMasteryWith(activeMeta, weaponName, proficient) ? WEAPON_MASTERY[weaponName] : null;
   _weaponCast = { slotKey, weaponName, w, dmgMod, color, mastery, abilityMod, gwf: style === 'Great Weapon Fighting' && isTwoHanded && !w.ranged };
 
@@ -3959,7 +3966,15 @@ function castGenericSpell(id, castLevel) {
     const hadGuidedStrike = !!state.guidedStrike;
     if (hadGuidedStrike) { state.guidedStrike = false; saveCharState(); }
     const totalAtkBonus = atkBonus + (hadGuidedStrike ? 10 : 0);
-    const spellRollMode = consumeRollMode();
+    // Merge an equipped item's always-on spell-attack advantage with the roll-mode pill; adv+dis cancel
+    const itemSpellAdvName = itemGrantsAdvantage('spell-attack') ? itemAdvantageSource('spell-attack') : null;
+    const { mode: spellPillMode, source: spellPillSource } = consumeRollMode();
+    const spellWantAdv = spellPillMode === 'adv' || !!itemSpellAdvName;
+    const spellWantDis = spellPillMode === 'dis';
+    const spellRollMode = {
+      mode: (spellWantAdv && spellWantDis) ? 'normal' : spellWantAdv ? 'adv' : spellWantDis ? 'dis' : 'normal',
+      source: spellPillSource || itemSpellAdvName,
+    };
     const rollSpellAttack = (usedLuck) => {
       const rd = rollD20WithMode(spellRollMode.mode);
       const atkRoll = rd.final, atkTotal = atkRoll + totalAtkBonus, isCrit = atkRoll===20, isFumble = atkRoll===1 && spellRollMode.mode !== 'adv';
@@ -5458,7 +5473,14 @@ function rollCheck(name, mod) {
     renderClassFeatures();
     label = `${name} (Knowledge of the Ages)`;
   }
-  const { mode, source } = consumeRollMode();
+  // Merge an equipped item's always-on advantage (saves vs. checks) with the roll-mode pill; adv+dis cancel
+  const itemAdvCat = name.includes(' Save') ? 'save' : 'check';
+  const itemAdvName = itemGrantsAdvantage(itemAdvCat) ? itemAdvantageSource(itemAdvCat) : null;
+  const { mode: pillMode, source: pillSource } = consumeRollMode();
+  const wantAdv = pillMode === 'adv' || !!itemAdvName;
+  const wantDis = pillMode === 'dis';
+  const mode = (wantAdv && wantDis) ? 'normal' : wantAdv ? 'adv' : wantDis ? 'dis' : 'normal';
+  const source = mode === 'adv' ? (pillSource || itemAdvName) : null;
   const rd = rollD20WithMode(mode);
   const roll = rd.final, total = roll + mod;
   const modStr=mod>=0?`+${mod}`:String(mod);
@@ -6439,7 +6461,7 @@ function renderBodyMap() {
     let bonusEl = wrap.querySelector('.bslot-bonus');
     if(!bonusEl) { bonusEl = document.createElement('div'); bonusEl.className='eg-slot-bonus bslot-bonus'; wrap.appendChild(bonusEl); }
     const b = state.itemBonuses[key];
-    bonusEl.textContent = b ? `+${b.val} ${b.type.toUpperCase()}` : '';
+    bonusEl.textContent = b ? formatItemBonusLabel(b) : '';
     wrap.classList.toggle('occupied', !!val);
     // Attune toggle — show only when occupied
     let attuneBtn = wrap.querySelector('.eg-slot-attune');
@@ -6462,6 +6484,15 @@ function renderBodyMap() {
   renderAttunement();
 }
 
+// Shared display label for an item bonus — flat bonuses show "+N TYPE", advantage
+// bonuses (no numeric value) show "ADV: Category" instead.
+function formatItemBonusLabel(b) {
+  if (b.type.startsWith('adv-')) {
+    const names = { attack:'Attack Rolls', 'spell-attack':'Spell Attacks', save:'Saving Throws', check:'Ability Checks' };
+    return `ADV: ${names[b.type.slice(4)] || b.type.slice(4)}`;
+  }
+  return `+${b.val} ${b.type.toUpperCase()}`;
+}
 function renderBonusSummary() {
   const el = document.getElementById('equip-bonus-list');
   if(!el) return;
@@ -6469,7 +6500,7 @@ function renderBonusSummary() {
   if(!entries.length) { el.textContent = 'None'; return; }
   el.innerHTML = entries.map(([slot, b]) => {
     const name = state.equipSlots[slot] || slot;
-    return `<span style="color:var(--accent-gold);">+${b.val} ${b.type.toUpperCase()}</span> <span style="color:var(--text-dim);">from ${name}</span>`;
+    return `<span style="color:var(--accent-gold);">${formatItemBonusLabel(b)}</span> <span style="color:var(--text-dim);">from ${name}</span>`;
   }).join('&nbsp;&nbsp;·&nbsp;&nbsp;');
 }
 
@@ -6489,7 +6520,8 @@ function saveItemBonus() {
   if(!ed) return;
   const slotKey = ed.dataset.slot;
   const type = document.getElementById('bonus-type-select').value;
-  const val = parseInt(document.getElementById('bonus-value-input').value);
+  const isAdvantage = type.startsWith('adv-');
+  const val = isAdvantage ? 1 : parseInt(document.getElementById('bonus-value-input').value);
   if(!type || isNaN(val)) {
     delete state.itemBonuses[slotKey];
   } else {
@@ -6505,7 +6537,17 @@ function saveItemBonus() {
 function updateBonusEditor() {
   const type = document.getElementById('bonus-type-select').value;
   const input = document.getElementById('bonus-value-input');
-  input.style.display = type ? 'block' : 'none';
+  input.style.display = (type && !type.startsWith('adv-')) ? 'block' : 'none';
+}
+
+// Advantage-type item bonuses are always-on while equipped (unlike the one-shot
+// grantAdvantageOnce sources like Tides of Chaos) — checked at roll time, not consumed.
+function itemGrantsAdvantage(category) {
+  return Object.values(state.itemBonuses || {}).some(b => b.type === 'adv-' + category);
+}
+function itemAdvantageSource(category) {
+  const entry = Object.entries(state.itemBonuses || {}).find(([, b]) => b.type === 'adv-' + category);
+  return entry ? (state.equipSlots[entry[0]] || null) : null;
 }
 
 // Apply all active item bonuses to the stat block
