@@ -941,6 +941,15 @@
   }
   .eg-slot-attune:hover { color: rgba(201,162,39,0.8); }
   .eg-slot-attune.attuned { color: #c9a227; text-shadow: 0 0 6px #c9a22780; }
+  /* Edit-effects button on slot — opens the item bonus editor without unequipping */
+  .eg-slot-editbonus {
+    position: absolute; top: 3px; left: 3px;
+    font-size: 9px; color: rgba(201,162,39,0.35);
+    cursor: pointer; line-height: 1; padding: 1px 2px;
+    transition: color 0.15s;
+    user-select: none;
+  }
+  .eg-slot-editbonus:hover { color: #c9a227; text-shadow: 0 0 6px #c9a22780; }
 
   /* Inventory items — equip button */
   .inv-equip-btn {
@@ -2085,12 +2094,13 @@
 
         <!-- Magic item bonus editor -->
         <div class="card" id="equip-bonus-editor" style="display:none;">
-          <div class="card-title"><span class="suit">✦</span>Item Bonus — <span id="bonus-editor-slot-name">—</span></div>
-          <div class="small-text" style="margin-bottom:8px;color:var(--text-dim);">Add a bonus this item grants. It will apply to relevant rolls automatically.</div>
+          <div class="card-title"><span class="suit">✦</span>Item Effects — <span id="bonus-editor-slot-name">—</span></div>
+          <div class="small-text" style="margin-bottom:8px;color:var(--text-dim);">Effects this item grants while equipped — add as many as it has. Each applies to the relevant rolls automatically, and you can come back and change these any time.</div>
+          <div id="bonus-editor-list" style="display:flex;flex-direction:column;gap:4px;margin-bottom:10px;"></div>
           <div style="display:flex;flex-direction:column;gap:8px;">
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
               <select class="npc-relation-select" id="bonus-type-select" style="flex:1;" onchange="updateBonusEditor()">
-                <option value="">— No bonus —</option>
+                <option value="">— choose an effect to add —</option>
                 <option value="ac">+AC Bonus</option>
                 <option value="spell-attack">+Spell Attack</option>
                 <option value="spell-dc">+Spell Save DC</option>
@@ -2112,7 +2122,10 @@
               </select>
               <input type="number" id="bonus-value-input" class="mod-input" placeholder="+1" min="-5" max="10" style="width:60px;">
             </div>
-            <button class="btn btn-gold btn-sm" onclick="saveItemBonus()">✓ Apply Bonus</button>
+            <div style="display:flex;gap:8px;">
+              <button class="btn btn-gold btn-sm" onclick="addItemBonus()">+ Add Effect</button>
+              <button class="btn btn-sm" onclick="closeBonusEditor()">Done</button>
+            </div>
           </div>
         </div>
       </div>
@@ -3721,7 +3734,8 @@ function rollWeaponAttack(slotKey) {
   _weaponCast = { slotKey, weaponName, w, dmgMod, color, mastery, abilityMod, gwf: style === 'Great Weapon Fighting' && isTwoHanded && !w.ranged };
 
   const gwfNote = (style === 'Great Weapon Fighting' && isTwoHanded && !w.ranged) ? ' · GWF: reroll 1s & 2s on damage' : '';
-  const subtitle = `${slotKey==='main'?'Main Hand':'Off Hand'} · Attack Roll${proficient?'':' (not proficient)'}${mastery?` · Mastery: ${mastery}`:''}${hadGuidedStrike?' · Guided Strike +10!':''}${sacredWeaponBonus?` · Sacred Weapon +${sacredWeaponBonus}!`:''}${archeryBonus?' · Archery +2':''}${gwfNote}`;
+  const itemBonusNote = (itemAtkBonus ? ` · Item +${itemAtkBonus} Atk` : '') + (itemDmgBonus ? ` · Item +${itemDmgBonus} Dmg` : '');
+  const subtitle = `${slotKey==='main'?'Main Hand':'Off Hand'} · Attack Roll${proficient?'':' (not proficient)'}${mastery?` · Mastery: ${mastery}`:''}${hadGuidedStrike?' · Guided Strike +10!':''}${sacredWeaponBonus?` · Sacred Weapon +${sacredWeaponBonus}!`:''}${archeryBonus?' · Archery +2':''}${gwfNote}${itemBonusNote}`;
 
   const doRoll = (mode, usedLuck) => {
     const rd = rollD20WithMode(mode);
@@ -3980,7 +3994,7 @@ function castGenericSpell(id, castLevel) {
       const atkRoll = rd.final, atkTotal = atkRoll + totalAtkBonus, isCrit = atkRoll===20, isFumble = atkRoll===1 && spellRollMode.mode !== 'adv';
       openCastModal(color);
       document.getElementById('cast-spell-name').textContent = `${s.icon} ${s.name}`;
-      document.getElementById('cast-spell-sub').textContent = `${s.action} · Spell Attack${upcastTag}${hadGuidedStrike?' · Guided Strike +10!':''}${modeTag(spellRollMode.mode, spellRollMode.source)}${usedLuck?' · 🍀 Luck reroll!':''}`;
+      document.getElementById('cast-spell-sub').textContent = `${s.action} · Spell Attack${upcastTag}${hadGuidedStrike?' · Guided Strike +10!':''}${itemBonus.atk?` · Item +${itemBonus.atk} Atk`:''}${modeTag(spellRollMode.mode, spellRollMode.source)}${usedLuck?' · 🍀 Luck reroll!':''}`;
       document.getElementById('cast-phase-label').textContent = 'ATTACK ROLL';
       animateDiceRow(rd.rolls.map(r=>({val:r,label:'d20',sides:20})), color).then(() => {
         document.getElementById('cast-result-line').textContent = d20ResultLine(rd, spellRollMode.mode, totalAtkBonus);
@@ -4022,7 +4036,7 @@ function castGenericSpell(id, castLevel) {
   if (s.type === 'save') {
     openCastModal(color);
     document.getElementById('cast-spell-name').textContent = `${s.icon} ${s.name}`;
-    document.getElementById('cast-spell-sub').textContent = `Target: ${s.saveAbility.toUpperCase()} save DC ${dc}${upcastTag}`;
+    document.getElementById('cast-spell-sub').textContent = `Target: ${s.saveAbility.toUpperCase()} save DC ${dc}${upcastTag}${itemBonus.dc?` (includes +${itemBonus.dc} from items)`:''}`;
     if (!dmgDiceStr) {
       document.getElementById('cast-phase-label').textContent = 'EFFECT';
       document.getElementById('cast-dice-row').innerHTML = '';
@@ -6313,7 +6327,7 @@ function renderInventory(){
       <span style="display:flex;gap:4px;margin-left:auto;align-items:center;">
         <button class="inv-equip-btn" onclick="addInventoryQty(${realIdx})" title="Add one to the stack">+1</button>
         <button class="inv-equip-btn" onclick="useInventoryItem(${realIdx})" title="Use one — subtracts 1, removes the entry if it's the last one">− use 1</button>
-        ${isEquipped ? '<span class="small-text" style="color:var(--accent-gold);font-size:10px;">equipped</span>' : `<button class="inv-equip-btn" onclick="openEquipPicker(${realIdx})">⚔ equip</button>`}
+        ${isEquipped ? `<button class="inv-equip-btn" onclick="editEquippedItemBonuses(${realIdx})" title="View or edit this item's effects">✦ equipped — effects</button>` : `<button class="inv-equip-btn" onclick="openEquipPicker(${realIdx})">⚔ equip</button>`}
         <button class="inv-remove" onclick="removeInventoryItem(${realIdx})" title="Remove the whole stack">✕</button>
       </span>`;
     wrap.appendChild(div);
@@ -6457,14 +6471,18 @@ function renderBodyMap() {
     if(!wrap || !itemEl) return;
     const val = state.equipSlots[key] || '';
     itemEl.textContent = val;
-    // Bonus display
+    // Bonus display — an item can carry several effects, so show a compact label and
+    // list every effect in the title tooltip
     let bonusEl = wrap.querySelector('.bslot-bonus');
     if(!bonusEl) { bonusEl = document.createElement('div'); bonusEl.className='eg-slot-bonus bslot-bonus'; wrap.appendChild(bonusEl); }
-    const b = state.itemBonuses[key];
-    bonusEl.textContent = b ? formatItemBonusLabel(b) : '';
+    const effects = itemEffectsForSlot(key);
+    bonusEl.textContent = effects.length ? (effects.length === 1 ? formatItemBonusLabel(effects[0]) : `${effects.length} effects`) : '';
+    bonusEl.title = effects.map(formatItemBonusLabel).join(', ');
     wrap.classList.toggle('occupied', !!val);
     // Attune toggle — show only when occupied
     let attuneBtn = wrap.querySelector('.eg-slot-attune');
+    // Edit-effects button — show only when occupied, opens the bonus editor without unequipping
+    let editBtn = wrap.querySelector('.eg-slot-editbonus');
     if(val) {
       if(!attuneBtn) {
         attuneBtn = document.createElement('span');
@@ -6477,15 +6495,31 @@ function renderBodyMap() {
       attuneBtn.textContent = '◆';
       attuneBtn.classList.toggle('attuned', isAttuned);
       attuneBtn.title = isAttuned ? 'Attuned — click to unattune' : 'Click to attune';
+      if(!editBtn) {
+        editBtn = document.createElement('span');
+        editBtn.className = 'eg-slot-editbonus';
+        editBtn.textContent = '✎';
+        editBtn.onclick = (e) => { e.stopPropagation(); openBonusEditor(key, val); };
+        wrap.appendChild(editBtn);
+      }
+      editBtn.title = `Edit ${val}'s effects`;
     } else {
       if(attuneBtn) attuneBtn.remove();
+      if(editBtn) editBtn.remove();
     }
   });
   renderAttunement();
 }
 
-// Shared display label for an item bonus — flat bonuses show "+N TYPE", advantage
-// bonuses (no numeric value) show "ADV: Category" instead.
+// itemBonuses[slotKey] holds an array of {type,val} effects (a single item can grant
+// several). Older saves may still have a single bare {type,val} object — normalize both.
+function itemEffectsForSlot(slotKey) {
+  const raw = (state.itemBonuses || {})[slotKey];
+  if (!raw) return [];
+  return Array.isArray(raw) ? raw : [raw];
+}
+// Shared display label for an item effect — flat bonuses show "+N TYPE", advantage
+// effects (no numeric value) show "ADV: Category" instead.
 function formatItemBonusLabel(b) {
   if (b.type.startsWith('adv-')) {
     const names = { attack:'Attack Rolls', 'spell-attack':'Spell Attacks', save:'Saving Throws', check:'Ability Checks' };
@@ -6496,42 +6530,93 @@ function formatItemBonusLabel(b) {
 function renderBonusSummary() {
   const el = document.getElementById('equip-bonus-list');
   if(!el) return;
-  const entries = Object.entries(state.itemBonuses || {});
-  if(!entries.length) { el.textContent = 'None'; return; }
-  el.innerHTML = entries.map(([slot, b]) => {
+  const rows = [];
+  Object.keys(state.itemBonuses || {}).forEach(slot => {
     const name = state.equipSlots[slot] || slot;
-    return `<span style="color:var(--accent-gold);">${formatItemBonusLabel(b)}</span> <span style="color:var(--text-dim);">from ${name}</span>`;
-  }).join('&nbsp;&nbsp;·&nbsp;&nbsp;');
+    itemEffectsForSlot(slot).forEach(b => {
+      rows.push(`<span style="color:var(--accent-gold);">${formatItemBonusLabel(b)}</span> <span style="color:var(--text-dim);">from ${name}</span>`);
+    });
+  });
+  el.innerHTML = rows.length ? rows.join('&nbsp;&nbsp;·&nbsp;&nbsp;') : 'None';
 }
 
+// Opens (or re-opens) the effects editor for an equipped item. Safe to call any time
+// the item is equipped — existing effects are listed and can be removed, new ones added.
 function openBonusEditor(slotKey, itemName) {
   const ed = document.getElementById('equip-bonus-editor');
   if(!ed) return;
   ed.style.display = 'block';
   document.getElementById('bonus-editor-slot-name').textContent = `${itemName} (${SLOT_META[slotKey]?.label || slotKey})`;
   ed.dataset.slot = slotKey;
-  const existing = state.itemBonuses[slotKey];
-  document.getElementById('bonus-type-select').value = existing?.type || '';
-  document.getElementById('bonus-value-input').value = existing?.val || '';
+  document.getElementById('bonus-type-select').value = '';
+  document.getElementById('bonus-value-input').value = '';
+  updateBonusEditor();
+  renderBonusEditorList();
+  ed.scrollIntoView({ behavior:'smooth', block:'center' });
+}
+function closeBonusEditor() {
+  const ed = document.getElementById('equip-bonus-editor');
+  if(ed) ed.style.display = 'none';
+}
+// Reopen the editor for an item from its row in the Pack list (idx-based, so item
+// names with special characters can't break the lookup).
+function editEquippedItemBonuses(idx) {
+  const item = state.inventory[idx];
+  if(!item) return;
+  const entry = Object.entries(state.equipSlots || {}).find(([, v]) => v === item.name);
+  if(!entry) return;
+  openBonusEditor(entry[0], item.name);
 }
 
-function saveItemBonus() {
+function renderBonusEditorList() {
+  const ed = document.getElementById('equip-bonus-editor');
+  const listEl = document.getElementById('bonus-editor-list');
+  if(!ed || !listEl) return;
+  const effects = itemEffectsForSlot(ed.dataset.slot);
+  listEl.innerHTML = effects.length ? effects.map((b, i) => `
+    <div style="display:flex;justify-content:space-between;align-items:center;background:rgba(201,162,39,0.08);border-radius:4px;padding:4px 8px;">
+      <span style="color:var(--accent-gold);font-size:12px;">${formatItemBonusLabel(b)}</span>
+      <button class="inv-remove" onclick="removeItemBonus(${i})" title="Remove this effect">✕</button>
+    </div>`).join('')
+    : '<div class="small-text" style="color:var(--text-dim);">No effects yet — add one below.</div>';
+}
+
+function addItemBonus() {
   const ed = document.getElementById('equip-bonus-editor');
   if(!ed) return;
   const slotKey = ed.dataset.slot;
   const type = document.getElementById('bonus-type-select').value;
+  if(!type) return;
   const isAdvantage = type.startsWith('adv-');
   const val = isAdvantage ? 1 : parseInt(document.getElementById('bonus-value-input').value);
-  if(!type || isNaN(val)) {
-    delete state.itemBonuses[slotKey];
-  } else {
-    if(!state.itemBonuses) state.itemBonuses = {};
-    state.itemBonuses[slotKey] = { type, val };
-  }
+  if(!isAdvantage && isNaN(val)) return;
+  if(!state.itemBonuses) state.itemBonuses = {};
+  const effects = itemEffectsForSlot(slotKey);
+  // Advantage effects are a flag, not a stacking number — don't add the same one twice
+  if(isAdvantage && effects.some(b => b.type === type)) return;
+  effects.push({ type, val });
+  state.itemBonuses[slotKey] = effects;
+  document.getElementById('bonus-type-select').value = '';
+  document.getElementById('bonus-value-input').value = '';
+  updateBonusEditor();
   saveCharState();
   applyItemBonuses();
   renderInventory();
-  ed.style.display = 'none';
+  renderBonusEditorList();
+}
+
+function removeItemBonus(index) {
+  const ed = document.getElementById('equip-bonus-editor');
+  if(!ed) return;
+  const slotKey = ed.dataset.slot;
+  const effects = itemEffectsForSlot(slotKey);
+  effects.splice(index, 1);
+  if(effects.length) state.itemBonuses[slotKey] = effects;
+  else delete state.itemBonuses[slotKey];
+  saveCharState();
+  applyItemBonuses();
+  renderInventory();
+  renderBonusEditorList();
 }
 
 function updateBonusEditor() {
@@ -6540,14 +6625,14 @@ function updateBonusEditor() {
   input.style.display = (type && !type.startsWith('adv-')) ? 'block' : 'none';
 }
 
-// Advantage-type item bonuses are always-on while equipped (unlike the one-shot
+// Advantage-type item effects are always-on while equipped (unlike the one-shot
 // grantAdvantageOnce sources like Tides of Chaos) — checked at roll time, not consumed.
 function itemGrantsAdvantage(category) {
-  return Object.values(state.itemBonuses || {}).some(b => b.type === 'adv-' + category);
+  return Object.keys(state.itemBonuses || {}).some(slot => itemEffectsForSlot(slot).some(b => b.type === 'adv-' + category));
 }
 function itemAdvantageSource(category) {
-  const entry = Object.entries(state.itemBonuses || {}).find(([, b]) => b.type === 'adv-' + category);
-  return entry ? (state.equipSlots[entry[0]] || null) : null;
+  const slot = Object.keys(state.itemBonuses || {}).find(slot => itemEffectsForSlot(slot).some(b => b.type === 'adv-' + category));
+  return slot ? (state.equipSlots[slot] || null) : null;
 }
 
 // Apply all active item bonuses to the stat block
@@ -6583,7 +6668,9 @@ function effMod(key) { return MOD(effAbilityScore(key)); }
 
 function itemBonusTotals() {
   const totals = {};
-  Object.values(state.itemBonuses || {}).forEach(b => { totals[b.type] = (totals[b.type]||0) + b.val; });
+  Object.keys(state.itemBonuses || {}).forEach(slot => {
+    itemEffectsForSlot(slot).forEach(b => { totals[b.type] = (totals[b.type]||0) + b.val; });
+  });
   return totals;
 }
 function spellItemBonus() {
@@ -6600,7 +6687,7 @@ function applyItemBonuses() {
   const baseAC = computeBaseAC();
   const acBonus = totals['ac'] || 0;
   state.ac = baseAC + acBonus;
-  syncEl('ac-display', el => el.textContent = state.ac);
+  syncEl('ac-display', el => { el.textContent = state.ac; el.title = acBonus ? `Includes +${acBonus} AC from equipped items` : ''; });
 
   // Spell attack / DC (casters only — uses the character's actual spellcasting ability)
   const cls = CLASS_CONFIG[activeMeta?.class] || {};
@@ -6608,10 +6695,19 @@ function applyItemBonuses() {
     const abilMod = effMod(cls.spellcasting);
     const prof = PROF_BONUS(activeMeta?.level || 1);
     const { atk: spellAtkBonus, dc: dcBonus } = spellItemBonus();
+    const spellAtkAdv = itemGrantsAdvantage('spell-attack');
     document.querySelectorAll('.combat-stat').forEach(cs => {
       const lbl = cs.querySelector('.label')?.textContent;
-      if (lbl === 'Spell Atk') cs.querySelector('.value').textContent = `+${abilMod + prof + spellAtkBonus}`;
-      if (lbl === 'Spell DC')  cs.querySelector('.value').textContent = `${8 + abilMod + prof + dcBonus}`;
+      if (lbl === 'Spell Atk') {
+        const valEl = cs.querySelector('.value');
+        valEl.textContent = `+${abilMod + prof + spellAtkBonus}`;
+        valEl.title = [spellAtkBonus ? `Includes +${spellAtkBonus} from equipped items` : '', spellAtkAdv ? `Advantage from ${itemAdvantageSource('spell-attack')}` : ''].filter(Boolean).join(' · ');
+      }
+      if (lbl === 'Spell DC') {
+        const valEl = cs.querySelector('.value');
+        valEl.textContent = `${8 + abilMod + prof + dcBonus}`;
+        valEl.title = dcBonus ? `Includes +${dcBonus} from equipped items` : '';
+      }
     });
   }
 
