@@ -2916,7 +2916,7 @@ var SUBCLASS_FEATURES = {
   'sorcerer|Wild Magic': [
     { level:1, name:'Wild Magic Surge', desc:'After casting a 1st-level+ sorcerer spell, the DM may have you roll a d20 — on a 1, roll on the Wild Magic Surge table (see the Wild Magic card).' },
     { level:1, name:'Tides of Chaos', desc:'Gain advantage on one attack roll, ability check, or save. Regains after a Wild Magic Surge or a long rest (tracked on your sheet).' },
-    { level:3, name:'Bend Luck', desc:'Reaction, 2 sorcery points: add or subtract 1d4 from another creature\'s attack roll, ability check, or save.' },
+    { level:6, name:'Bend Luck', desc:'Reaction, 2 sorcery points: add or subtract 1d4 from another creature\'s attack roll, ability check, or save.' },
   ],
   'cleric|Knowledge': [
     { level:1, name:'Blessings of Knowledge', desc:'Learn 2 languages and gain proficiency in 2 of: Arcana, History, Nature, Religion (proficiency doubles for those).' },
@@ -7893,6 +7893,7 @@ function applyLevelUp() {
   renderSkillsAndSaves();
   renderProfSummary();
   closeLevelUp();
+  updateHeaderForChar();
 
   // Notes
   const noteLines = [];
