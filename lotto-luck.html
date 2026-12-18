@@ -166,6 +166,8 @@
   }
   .hp-current.danger { color: #ff4444; animation: pulse 1s infinite; }
   .hp-current.zero { color: #888; }
+  .hp-current.temp { color: #5dade2; text-shadow: 0 0 20px rgba(93,173,226,0.55); }
+  .hp-temp-note { color: #5dade2; font-family: 'Cinzel', serif; font-size: 11px; letter-spacing: 1px; margin: -4px 0 8px; }
   @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.6} }
   .hp-slash { font-size: 24px; color: var(--text-dim); }
   .hp-max-num { font-size: 20px; color: var(--text-dim); }
@@ -1324,6 +1326,7 @@
       <div class="hp-slash">/</div>
       <div class="hp-max-num">24</div>
     </div>
+    <div class="hp-temp-note" id="hp-temp-note" style="display:none;"></div>
     <div class="hp-buttons">
       <input type="number" class="hp-input" id="hp-change-val" placeholder="amt" min="0">
       <button class="btn btn-red btn-sm" onclick="changeHP(-1)">Damage</button>
@@ -1335,6 +1338,12 @@
       <input type="number" class="hp-input" id="temp-hp" value="0" min="0" style="width:55px;" oninput="updateTempHP()">
       <span class="small-text" id="temp-hp-display" style="color:#5dade2;"></span>
     </div>
+    <div class="temp-hp-row" style="flex-wrap:wrap;" title="An ally cleric's Twilight Sanctuary: whenever you end your turn inside the 30-ft sphere, the cleric can give you 1d6 + their cleric level temp HP, or end a charm/fear effect on you. The cleric is assumed to be the same level as you.">
+      <span class="small-text">🌗 Twilight Sanctuary</span>
+      <button class="btn btn-sm" onclick="twilightSanctuaryTempHP()">End of my turn: temp HP</button>
+      <button class="btn btn-sm" onclick="twilightSanctuaryCleanse()">End charm / fear</button>
+    </div>
+    <div class="spell-result-area" id="res-twilight"></div>
     <hr class="divider">
     <div class="card-title" style="margin-top:4px;"><span class="suit">☠</span>Death Saves</div>
     <div class="ds-row" style="margin-bottom:8px;flex-wrap:wrap;gap:6px;">
@@ -5622,12 +5631,27 @@ function setMod(val){document.getElementById('dice-mod').value=val;}
 // ══════════════════════════════════════════════════
 // HP
 // ══════════════════════════════════════════════════
+// The big HP number is ONE total: real HP + temp HP (shown blue, over-health) with a note
+// underneath. They're still tracked separately — damage uses up temp HP first and healing only
+// restores real HP — so nobody has to keep two numbers in their head.
+function renderHPNumber() {
+  const el = document.getElementById('hp-current');
+  if (!el) return;
+  const temp = Math.max(0, state.tempHp || 0);
+  el.textContent = state.hp + temp;
+  el.title = temp > 0 ? `${state.hp} HP + ${temp} temp HP` : '';
+  el.className = 'hp-current';
+  if (state.hp <= 0) el.classList.add('zero');
+  else if (temp > 0) el.classList.add('temp');
+  else if (state.hp <= 5) el.classList.add('danger');
+  const note = document.getElementById('hp-temp-note');
+  if (note) {
+    note.style.display = temp > 0 ? '' : 'none';
+    note.textContent = `${state.hp} HP + ${temp} TEMP`;
+  }
+}
 function updateHPDisplay() {
-  const el=document.getElementById('hp-current');
-  el.textContent=state.hp;
-  el.className='hp-current';
-  if(state.hp<=0) el.classList.add('zero');
-  else if(state.hp<=5) el.classList.add('danger');
+  renderHPNumber();
   const maxEl = document.querySelector('.hp-max-num');
   if (maxEl) maxEl.textContent = state.hpMax;
   document.querySelectorAll('.combat-stat').forEach(cs => {
@@ -5653,7 +5677,43 @@ function setHP(v){state.hp=v;updateHPDisplay();}
 function updateTempHP(){
   state.tempHp=parseInt(document.getElementById('temp-hp').value)||0;
   document.getElementById('temp-hp-display').textContent=state.tempHp>0?`(+${state.tempHp} temp)`:'';
+  renderHPNumber();
   saveCharState();
+}
+
+// Twilight Sanctuary (an ALLY cleric's Channel Divinity — Twilight Domain): whenever you end your
+// turn inside the 30-ft sphere, the cleric may give you 1d6 + THEIR cleric level temp HP, or end a
+// charm/fear effect on you. The cleric is assumed to be the same level as this character, so the
+// amount follows level-ups automatically.
+function twilightClericLevel() { return Math.max(1, activeMeta?.level || 1, state.level || 1); }
+function twilightSanctuaryTempHP() {
+  const lvl = twilightClericLevel();
+  const roll = d(6), total = roll + lvl, color = '#5dade2';
+  openCastModal(color);
+  document.getElementById('cast-spell-name').textContent = '🌗 Twilight Sanctuary';
+  document.getElementById('cast-spell-sub').textContent = 'You end your turn in the sphere · temp HP';
+  document.getElementById('cast-phase-label').textContent = `1D6 + CLERIC LEVEL (${lvl})`;
+  animateDiceRow([{val:roll, label:'d6', sides:6}], color).then(() => {
+    const had = state.tempHp || 0;
+    const keepOld = had > total; // temp HP never stack — you keep whichever amount is higher
+    if (!keepOld) {
+      state.tempHp = total;
+      document.getElementById('temp-hp').value = total;
+      updateTempHP();
+    }
+    document.getElementById('cast-result-line').textContent = `${roll} + ${lvl} = ${total}`;
+    showCastTotal(`+${total} temp HP`, keepOld ? `Not applied — you already have ${had} temp HP (they don't stack)` : (had ? `Replaces your ${had} temp HP` : ''), '');
+    setCastActions(`<button class="cast-btn-done" onclick="closeCastModal()">Done</button>`);
+    showRes('twilight', `<div class="small-text">${keepOld ? `Rolled ${total}, kept your ${had} temp HP (higher).` : `Gained ${total} temp HP (1d6 [${roll}] + ${lvl}).`}</div>`);
+  });
+}
+function twilightSanctuaryCleanse() {
+  const ended = [];
+  document.querySelectorAll('.condition-toggle.active').forEach(el => {
+    const name = el.textContent.trim();
+    if (name === 'Charmed' || name === 'Frightened') { el.classList.remove('active'); ended.push(name); }
+  });
+  showRes('twilight', `<div class="small-text">${ended.length ? `🌗 Twilight Sanctuary ended: ${ended.join(' and ')}.` : 'No Charmed or Frightened condition is marked on your sheet — nothing to end.'}</div>`);
 }
 
 // ══════════════════════════════════════════════════
