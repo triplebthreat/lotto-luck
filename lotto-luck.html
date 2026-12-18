@@ -754,6 +754,22 @@
   .lir-row:hover { border-color: var(--cast-color,#c9a227); box-shadow: 0 0 8px var(--cast-color,#c9a227); }
   .lir-row b { color: var(--accent-gold); font-family: 'Cinzel', serif; }
 
+  /* ─── Switches tab ─── */
+  .sw-row { display:flex; align-items:center; gap:12px; padding:10px 12px; border:1px solid var(--border-dim); border-radius:8px; background:var(--bg-raised); margin-bottom:8px; }
+  .sw-icon { font-size:22px; width:30px; text-align:center; flex-shrink:0; }
+  .sw-body { flex:1; min-width:0; }
+  .sw-name { font-family:'Cinzel',serif; font-size:13px; letter-spacing:1px; color:var(--text-primary); }
+  .sw-sub { font-family:'Cinzel',serif; font-size:9px; letter-spacing:1px; color:var(--text-dim); text-transform:uppercase; margin-top:1px; }
+  .sw-desc { font-size:14px; color:var(--text-dim); margin-top:3px; line-height:1.4; }
+  .sw-tags { display:flex; flex-wrap:wrap; gap:5px; margin-top:6px; }
+  .sw-tag { font-size:12px; padding:1px 9px; border-radius:10px; border:1px solid rgba(201,162,39,0.4); color:var(--accent-gold); }
+  .sw { position:relative; width:48px; height:26px; border-radius:13px; background:#241f33; border:1px solid var(--border-dim); cursor:pointer; flex-shrink:0; transition:background .2s, box-shadow .2s, border-color .2s; }
+  .sw::after { content:''; position:absolute; top:2px; left:2px; width:20px; height:20px; border-radius:50%; background:#7d7790; transition:transform .2s, background .2s; }
+  .sw.on { background:#3b2766; border-color:#9b59b6; box-shadow:0 0 12px rgba(155,89,182,0.55); }
+  .sw.on::after { transform:translateX(22px); background:#eadcff; }
+  .sw-row.off .sw-icon, .sw-row.off .sw-name, .sw-row.off .sw-desc, .sw-row.off .sw-tags { opacity:0.5; }
+  .item-off .bslot-bonus { opacity:0.5; text-decoration:line-through; }
+
   /* Chaos bolt type picker */
   .cb-type-btn {
     padding: 7px 14px;
@@ -1084,7 +1100,10 @@
     border-bottom: 1px solid var(--border-gold);
     background: var(--bg-card);
     padding: 0 16px;
+    overflow-x: auto;           /* scroll inside the bar instead of widening the whole page */
+    scrollbar-width: none;
   }
+  .tab-bar::-webkit-scrollbar { display: none; }
   .tab-btn {
     font-family: 'Cinzel', serif;
     font-size: 11px;
@@ -1098,6 +1117,12 @@
     cursor: pointer;
     transition: all 0.15s;
     margin-bottom: -1px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  @media (max-width: 680px) {  /* five tabs have to fit a phone */
+    .tab-bar { padding: 0 6px; }
+    .tab-btn { padding: 12px 11px; letter-spacing: 1.5px; }
   }
   .tab-btn:hover { color: var(--accent-gold); }
   .tab-btn.active { color: var(--accent-gold); border-bottom-color: var(--accent-gold); }
@@ -1282,6 +1307,7 @@
   <button class="tab-btn" onclick="switchTab('inventory')">🎒 Inventory</button>
   <button class="tab-btn" onclick="switchTab('notes')">📜 Notes</button>
   <button class="tab-btn" onclick="switchTab('reference')">📖 Reference</button>
+  <button class="tab-btn" onclick="switchTab('switches')">🎚 Switches</button>
 </div>
 
 <div id="tab-character" class="tab-page active">
@@ -1338,7 +1364,7 @@
       <input type="number" class="hp-input" id="temp-hp" value="0" min="0" style="width:55px;" oninput="updateTempHP()">
       <span class="small-text" id="temp-hp-display" style="color:#5dade2;"></span>
     </div>
-    <div class="temp-hp-row" style="flex-wrap:wrap;" title="An ally cleric's Twilight Sanctuary: whenever you end your turn inside the 30-ft sphere, the cleric can give you 1d6 + their cleric level temp HP, or end a charm/fear effect on you. The cleric is assumed to be the same level as you.">
+    <div class="temp-hp-row" id="twilight-row" style="flex-wrap:wrap;" title="An ally cleric's Twilight Sanctuary: whenever you end your turn inside the 30-ft sphere, the cleric can give you 1d6 + their cleric level temp HP, or end a charm/fear effect on you. The cleric is assumed to be the same level as you.">
       <span class="small-text">🌗 Twilight Sanctuary</span>
       <button class="btn btn-sm" onclick="twilightSanctuaryTempHP()">End of my turn: temp HP</button>
       <button class="btn btn-sm" onclick="twilightSanctuaryCleanse()">End charm / fear</button>
@@ -2346,6 +2372,21 @@
 </div><!-- end tab-reference -->
 
 <!-- ══════════════ NOTES PAGE ══════════════ -->
+<div id="tab-switches" class="tab-page">
+  <div class="notes-grid">
+    <div class="card" style="grid-column: 1 / -1;">
+      <div class="card-title"><span class="suit">🎚</span>Features</div>
+      <div class="small-text" style="margin-bottom:10px;">Turn optional or situational abilities on and off. A switched-off feature is simply hidden from your sheet &mdash; nothing is deleted, and you can flip it back any time.</div>
+      <div id="switch-features"></div>
+    </div>
+    <div class="card" style="grid-column: 1 / -1;">
+      <div class="card-title"><span class="suit">⚔</span>Equipment Effects</div>
+      <div class="small-text" style="margin-bottom:10px;">Flip an item's bonuses off without taking it off. The item stays on your character; its bonuses just stop counting (AC, stats, saves, attacks, advantage&hellip;) until you flip it back on. Effects are added in the Inventory tab.</div>
+      <div id="switch-equipment"></div>
+    </div>
+  </div>
+</div>
+
 <div id="tab-notes" class="tab-page">
   <div class="notes-grid">
 
@@ -3436,6 +3477,65 @@ function loadActiveChar() {
   updateHeaderForChar();
 }
 
+// ══════════════════════════════════════════════════
+// SWITCHES TAB — flip optional features and equipped-item effects on and off
+// ══════════════════════════════════════════════════
+// Feature switches are saved per character (meta.switches); a switched-off feature is just hidden.
+var FEATURE_SWITCHES = [
+  { key:'twilight', icon:'🌗', name:'Twilight Sanctuary', def:false,
+    desc:'An ally cleric\'s Channel Divinity: end your turn inside the sphere for 1d6 + their level in temp HP, or end a charm/fear effect. Adds a row under Temp HP. Archived for now &mdash; flip it on if a Twilight cleric joins the party.' },
+  { key:'letitride', icon:'🎰', name:'Let It Ride', def:true, show: () => activeMeta?.id === LOTTO_ID,
+    desc:'DM-granted Wild Magic ability: once per short rest, trigger a surge and choose one of its d10s. Hides its card on the Wild Magic panel when off.' },
+  { key:'shareRolls', icon:'📣', name:'Share my rolls with the DM', def:true, global:true,
+    desc:'Every roll you make appears in the shared party log. Turn off to roll in private (applies to this device).' },
+];
+function switchOn(key) {
+  const f = FEATURE_SWITCHES.find(x => x.key === key);
+  if (!f) return false;
+  if (f.global) return localStorage.getItem('dnd_share_rolls') !== '0';
+  const v = activeMeta?.switches?.[key];
+  return v === undefined ? !!f.def : !!v;
+}
+function setSwitch(key, on) {
+  const f = FEATURE_SWITCHES.find(x => x.key === key);
+  if (!f) return;
+  if (f.global) localStorage.setItem('dnd_share_rolls', on ? '1' : '0');
+  else if (activeMeta) { activeMeta.switches = { ...(activeMeta.switches || {}), [key]: on }; saveActiveMeta(); }
+  applySwitches();
+}
+function applySwitches() {
+  const twilight = switchOn('twilight');
+  ['twilight-row', 'res-twilight'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = twilight ? '' : 'none'; });
+  renderVoluntarySurgeVis();
+  renderSwitchesTab();
+}
+function renderSwitchesTab() {
+  const featEl = document.getElementById('switch-features');
+  const equipEl = document.getElementById('switch-equipment');
+  if (!featEl || !equipEl) return;
+  featEl.innerHTML = FEATURE_SWITCHES.filter(f => !f.show || f.show()).map(f => {
+    const on = switchOn(f.key);
+    return `<div class="sw-row ${on ? '' : 'off'}">
+      <span class="sw-icon">${f.icon}</span>
+      <div class="sw-body"><div class="sw-name">${f.name}</div><div class="sw-desc">${f.desc}</div></div>
+      <div class="sw ${on ? 'on' : ''}" role="switch" aria-checked="${on}" title="${on ? 'On — click to turn off' : 'Off — click to turn on'}" onclick="setSwitch('${f.key}', ${!on})"></div>
+    </div>`;
+  }).join('');
+  const slots = Object.keys(SLOT_META).filter(k => state.equipSlots?.[k] && itemEffectsForSlot(k).length);
+  equipEl.innerHTML = slots.length ? slots.map(k => {
+    const on = !isItemInactive(k);
+    return `<div class="sw-row ${on ? '' : 'off'}">
+      <span class="sw-icon">⚙️</span>
+      <div class="sw-body">
+        <div class="sw-name">${escHtml(state.equipSlots[k])}</div>
+        <div class="sw-sub">${SLOT_META[k]?.label || k}</div>
+        <div class="sw-tags">${itemEffectsForSlot(k).map(b => `<span class="sw-tag">${formatItemBonusLabel(b)}</span>`).join('')}</div>
+      </div>
+      <div class="sw ${on ? 'on' : ''}" role="switch" aria-checked="${on}" title="${on ? 'Active — click to switch off' : 'Off — click to switch on'}" onclick="toggleItemActive('${k}')"></div>
+    </div>`;
+  }).join('') : '<div class="small-text">No equipped item has any effects yet. Equip something and add an effect in the Inventory tab &mdash; it will show up here with its own switch.</div>';
+}
+
 function updateHeaderForChar() {
   if (!activeMeta) return;
   const cls  = CLASS_CONFIG[activeMeta.class];
@@ -3449,7 +3549,7 @@ function updateHeaderForChar() {
   const chip = document.getElementById('char-switcher-name');
   if (chip) chip.textContent = activeMeta.name || 'Character';
   renderResourceVisibility();
-  renderVoluntarySurgeVis();
+  applySwitches();
   syncSurgeUI();
   renderAdvPill();
   renderLottoExtraSpells();
@@ -4963,6 +5063,7 @@ function saveCharState() {
     equipSlots: {...state.equipSlots},
     itemBonuses: {...(state.itemBonuses||{})},
     itemEffectMemory: JSON.parse(JSON.stringify(state.itemEffectMemory||{})),
+    itemInactive: (state.itemInactive||[]).slice(),
     attuned: (state.attuned||[]).slice(),
     classResources: JSON.parse(JSON.stringify(state.classResources||{})),
   };
@@ -5974,7 +6075,7 @@ function toggleToC(){
 // trigger a Wild Magic Surge. Independent of Tides of Chaos — its own charge, its own reset.
 function renderVoluntarySurgeVis() {
   const section = document.getElementById('voluntary-surge-section');
-  if (section) section.style.display = (activeMeta?.id === LOTTO_ID) ? '' : 'none';
+  if (section) section.style.display = (activeMeta?.id === LOTTO_ID && switchOn('letitride')) ? '' : 'none';
 }
 // Single source of truth for the button + pip + "(n/1)" counter — call after any change to
 // state.surgeCharge so all three stay in sync.
@@ -6634,6 +6735,7 @@ function refreshEquipmentEffects() {
   renderInventory();
   renderBodyMap();
   renderBonusSummary();
+  renderSwitchesTab();
   saveCharState();
 }
 // An item's effects are remembered by item name, so taking an item off and putting it back on
@@ -6649,6 +6751,7 @@ function equipItemToSlot(slotKey, itemName) {
   const previous = state.equipSlots[slotKey];
   if (previous && previous !== itemName) rememberItemEffects(previous, slotKey); // keep the replaced item's effects for later
   state.equipSlots[slotKey] = itemName;
+  state.itemInactive = (state.itemInactive || []).filter(s => s !== slotKey); // a newly equipped item starts switched on
   const remembered = (state.itemEffectMemory || {})[itemName];
   if (!state.itemBonuses) state.itemBonuses = {};
   if (remembered && remembered.length) state.itemBonuses[slotKey] = remembered.map(e => ({...e}));
@@ -6662,6 +6765,7 @@ function unequipSlot(slotKey) {
   rememberItemEffects(state.equipSlots[slotKey], slotKey);
   state.equipSlots[slotKey] = '';
   delete state.itemBonuses[slotKey];
+  state.itemInactive = (state.itemInactive || []).filter(s => s !== slotKey);
   // Remove attunement if attuned
   const ai = (state.attuned||[]).indexOf(slotKey);
   if(ai >= 0) state.attuned.splice(ai, 1);
@@ -6686,7 +6790,9 @@ function renderBodyMap() {
     if(!bonusEl) { bonusEl = document.createElement('div'); bonusEl.className='eg-slot-bonus bslot-bonus'; wrap.appendChild(bonusEl); }
     const effects = itemEffectsForSlot(key);
     bonusEl.textContent = effects.length ? (effects.length === 1 ? formatItemBonusLabel(effects[0]) : `${effects.length} effects`) : '';
-    bonusEl.title = effects.map(formatItemBonusLabel).join(', ');
+    const itemOff = isItemInactive(key) && effects.length > 0;
+    bonusEl.title = effects.map(formatItemBonusLabel).join(', ') + (itemOff ? ' — switched OFF (Switches tab)' : '');
+    wrap.classList.toggle('item-off', itemOff);
     wrap.classList.toggle('occupied', !!val);
     // Attune toggle — show only when occupied
     let attuneBtn = wrap.querySelector('.eg-slot-attune');
@@ -6742,8 +6848,9 @@ function renderBonusSummary() {
   const rows = [];
   Object.keys(state.itemBonuses || {}).forEach(slot => {
     const name = state.equipSlots[slot] || slot;
+    const off = isItemInactive(slot);
     itemEffectsForSlot(slot).forEach(b => {
-      rows.push(`<span style="color:var(--accent-gold);">${formatItemBonusLabel(b)}</span> <span style="color:var(--text-dim);">from ${name}</span>`);
+      rows.push(`<span style="${off ? 'opacity:0.45;text-decoration:line-through;' : ''}"><span style="color:var(--accent-gold);">${formatItemBonusLabel(b)}</span> <span style="color:var(--text-dim);">from ${name}${off ? ' (off)' : ''}</span></span>`);
     });
   });
   el.innerHTML = rows.length ? rows.join('&nbsp;&nbsp;·&nbsp;&nbsp;') : 'None';
@@ -6835,11 +6942,21 @@ function updateBonusEditor() {
 // Advantage-type item effects are always-on while equipped (unlike the one-shot
 // grantAdvantageOnce sources like Tides of Chaos) — checked at roll time, not consumed.
 function itemGrantsAdvantage(category) {
-  return Object.keys(state.itemBonuses || {}).some(slot => itemEffectsForSlot(slot).some(b => b.type === 'adv-' + category));
+  return Object.keys(state.itemBonuses || {}).some(slot => !isItemInactive(slot) && itemEffectsForSlot(slot).some(b => b.type === 'adv-' + category));
 }
 function itemAdvantageSource(category) {
-  const slot = Object.keys(state.itemBonuses || {}).find(slot => itemEffectsForSlot(slot).some(b => b.type === 'adv-' + category));
+  const slot = Object.keys(state.itemBonuses || {}).find(slot => !isItemInactive(slot) && itemEffectsForSlot(slot).some(b => b.type === 'adv-' + category));
   return slot ? (state.equipSlots[slot] || null) : null;
+}
+
+// An equipped item can be switched OFF (Switches tab): it stays equipped and keeps its effects, but
+// they stop counting everywhere. state.itemInactive lists the slot keys that are switched off.
+function isItemInactive(slotKey) { return (state.itemInactive || []).includes(slotKey); }
+function toggleItemActive(slotKey) {
+  if (!state.itemInactive) state.itemInactive = [];
+  const i = state.itemInactive.indexOf(slotKey);
+  if (i >= 0) state.itemInactive.splice(i, 1); else state.itemInactive.push(slotKey);
+  refreshEquipmentEffects();
 }
 
 // Apply all active item bonuses to the stat block
@@ -6876,6 +6993,7 @@ function effMod(key) { return MOD(effAbilityScore(key)); }
 function itemBonusTotals() {
   const totals = {};
   Object.keys(state.itemBonuses || {}).forEach(slot => {
+    if (isItemInactive(slot)) return; // switched off in the Switches tab
     itemEffectsForSlot(slot).forEach(b => { totals[b.type] = (totals[b.type]||0) + b.val; });
   });
   return totals;
@@ -7275,6 +7393,7 @@ function switchTab(name) {
   document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
   document.getElementById('tab-' + name).classList.add('active');
   document.querySelector(`.tab-btn[onclick="switchTab('${name}')"]`).classList.add('active');
+  if (name === 'switches') renderSwitchesTab();
 }
 
 // ══════════════════════════════════════════════════
