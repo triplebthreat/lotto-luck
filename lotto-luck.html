@@ -1438,7 +1438,7 @@
     </div>
     <hr class="divider">
     <div class="slot-label" style="margin-bottom:6px;">Inspiration</div>
-    <button class="inspiration-btn" id="inspiration-btn" onclick="toggleInspiration()" title="Holding Inspiration doesn't change your rolls. Spend it by tapping the roll pill (★ Inspiration = advantage) or with the Inspiration Reroll button after a roll.">✦ No Inspiration</button>
+    <button class="inspiration-btn" id="inspiration-btn" onclick="toggleInspiration()" title="Holding Inspiration doesn't change your rolls. After you roll, use the ★ Inspiration Reroll button on the result screen to spend it.">✦ No Inspiration</button>
     <div class="small-text" style="margin-top:5px;">Granted by DM. Spend to gain advantage on one attack, save, or ability check.</div>
   </div>
 
@@ -1823,6 +1823,12 @@
       </div>
       <div class="small-text" style="margin-top:4px;margin-bottom:10px;">
         <strong>Let It Ride</strong> (DM-granted) — once per short rest, as a Bonus Action: trigger a Wild Magic Surge. The percentile dice are two d10s: <strong>before rolling, pick the tens or the ones die and choose its number</strong>; then the other d10 rolls.
+      </div>
+    </div>
+    <div id="entropy-shield-section" style="display:none;">
+      <button class="btn btn-purple" style="width:100%;" onclick="entropyShield()">🛡️ Entropy Shield (Reaction)</button>
+      <div class="small-text" style="margin-top:4px;margin-bottom:10px;">
+        <strong>Entropy Shield</strong> (DM-granted) &mdash; Reaction, when you take damage from a magical source: spend any number of sorcery points to reduce that damage by <strong>1d10 per SP</strong>.
       </div>
     </div>
     <hr class="divider">
@@ -3485,6 +3491,8 @@ var FEATURE_SWITCHES = [
     desc:'An ally cleric\'s Channel Divinity: end your turn inside the sphere for 1d6 + their level in temp HP, or end a charm/fear effect. Adds a row under Temp HP. Archived for now &mdash; flip it on if a Twilight cleric joins the party.' },
   { key:'letitride', icon:'🎰', name:'Let It Ride', def:true, show: () => activeMeta?.id === LOTTO_ID,
     desc:'DM-granted Wild Magic ability: once per short rest, trigger a surge and choose one of its d10s. Hides its card on the Wild Magic panel when off.' },
+  { key:'entropyshield', icon:'🛡️', name:'Entropy Shield', def:true, show: () => activeMeta?.id === LOTTO_ID,
+    desc:'DM-granted Wild Magic ability: Reaction when you take magical damage &mdash; spend any number of sorcery points to reduce it by 1d10 per SP. Hides its button on the Wild Magic panel when off.' },
   { key:'shareRolls', icon:'📣', name:'Share my rolls with the DM', def:true, global:true,
     desc:'Every roll you make appears in the shared party log. Turn off to roll in private (applies to this device).' },
 ];
@@ -3506,6 +3514,8 @@ function applySwitches() {
   const twilight = switchOn('twilight');
   ['twilight-row', 'res-twilight'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = twilight ? '' : 'none'; });
   renderVoluntarySurgeVis();
+  const es = document.getElementById('entropy-shield-section');
+  if (es) es.style.display = (activeMeta?.id === LOTTO_ID && switchOn('entropyshield')) ? '' : 'none';
   renderSwitchesTab();
 }
 function renderSwitchesTab() {
@@ -5591,14 +5601,7 @@ function rollSave(stat, mod) {
 var rollMode = 'normal';
 var advOnceSource = null;
 function grantAdvantageOnce(source) { advOnceSource = source; renderAdvPill(); }
-// Pill order: Normal → (★ Inspiration, only while you hold it) → Advantage → Disadvantage → Normal.
-// Inspiration is never auto-spent: it only goes on the next roll if you stop on that step.
-function cycleRollMode() {
-  if (advOnceSource === 'Inspiration') { advOnceSource = null; rollMode = 'adv'; }
-  else if (rollMode === 'normal' && !advOnceSource && state.inspiration) { advOnceSource = 'Inspiration'; }
-  else rollMode = rollMode==='normal' ? 'adv' : rollMode==='adv' ? 'dis' : 'normal';
-  renderAdvPill();
-}
+function cycleRollMode() { rollMode = rollMode==='normal' ? 'adv' : rollMode==='adv' ? 'dis' : 'normal'; renderAdvPill(); }
 function consumeRollMode() {
   let mode = rollMode, source = null;
   if (advOnceSource) {
@@ -5640,7 +5643,7 @@ function renderAdvPill() {
   const eff = advOnceSource ? (rollMode === 'dis' ? 'cancel' : 'adv') : rollMode;
   const cfg = {
     normal: { txt:'🎲 NORMAL',        color:'rgba(201,162,39,0.55)', bg:'rgba(20,17,32,0.92)' },
-    adv:    { txt: advOnceSource === 'Inspiration' ? '★ INSPIRATION · ADVANTAGE' : '⬆ ADVANTAGE' + (advOnceSource ? ` · ${advOnceSource}` : ''), color: advOnceSource === 'Inspiration' ? '#f1c40f' : '#2ecc71', bg: advOnceSource === 'Inspiration' ? 'rgba(48,40,10,0.95)' : 'rgba(18,40,26,0.95)' },
+    adv:    { txt:'⬆ ADVANTAGE' + (advOnceSource ? ` · ${advOnceSource}` : ''), color:'#2ecc71', bg:'rgba(18,40,26,0.95)' },
     dis:    { txt:'⬇ DISADVANTAGE',   color:'#e74c3c', bg:'rgba(42,16,20,0.95)' },
     cancel: { txt:`🎲 NORMAL · ${advOnceSource} cancels disadvantage`, color:'rgba(201,162,39,0.85)', bg:'rgba(20,17,32,0.95)' },
   }[eff];
@@ -5648,7 +5651,7 @@ function renderAdvPill() {
   el.style.color = cfg.color;
   el.style.borderColor = cfg.color;
   el.style.background = cfg.bg;
-  el.title = 'Click to cycle Normal → ' + (state.inspiration ? '★ Inspiration (advantage, spends it) → ' : '') + 'Advantage → Disadvantage. Applies to d20 rolls (checks, saves, weapon & spell attacks). Abilities like Tides of Chaos grant one-roll advantage automatically.';
+  el.title = 'Click to cycle Normal → Advantage → Disadvantage. Applies to d20 rolls (checks, saves, weapon & spell attacks). Abilities like Tides of Chaos grant one-roll advantage automatically.';
 }
 
 function rollCheck(name, mod) {
@@ -6057,11 +6060,8 @@ function toggleInspiration(){
   const btn = document.getElementById('inspiration-btn');
   btn.className = 'inspiration-btn' + (state.inspiration ? ' active' : '');
   btn.textContent = state.inspiration ? '★ Inspired!' : '✦ No Inspiration';
-  // Being Inspired does NOT touch your rolls. Spend it on purpose: tap the roll pill to put it on
-  // the next roll (advantage), or use the ★ Inspiration Reroll button after seeing a roll.
-  // Dropping it (or toggling off) revokes any advantage that was queued from it.
-  if (!state.inspiration && advOnceSource === 'Inspiration') { advOnceSource = null; }
-  renderAdvPill();
+  // Being Inspired does NOT touch your rolls. You spend it AFTER seeing a roll, with the
+  // ★ Inspiration Reroll button on the result screen.
   saveCharState();
 }
 
@@ -6083,6 +6083,57 @@ function toggleToC(){
 function renderVoluntarySurgeVis() {
   const section = document.getElementById('voluntary-surge-section');
   if (section) section.style.display = (activeMeta?.id === LOTTO_ID && switchOn('letitride')) ? '' : 'none';
+}
+// Entropy Shield (DM-granted homebrew, Lotto only): Reaction when you take damage from a magical
+// source — spend any number of sorcery points, reducing that damage by 1d10 per SP.
+// Step 1: (optionally) type the incoming damage and pick how many SP to spend. Nothing is spent
+// until you pick a number. Step 2: roll that many d10s; if you typed the damage, it shows what
+// gets through and can apply it to your HP (temp HP first).
+function entropyShield() {
+  const have = (state.sp || []).filter(Boolean).length;
+  const color = '#9b59b6';
+  openCastModal(color);
+  document.getElementById('cast-spell-name').textContent = '🛡️ Entropy Shield';
+  document.getElementById('cast-spell-sub').textContent = 'Reaction · magical damage · 1d10 per SP';
+  document.getElementById('cast-phase-label').textContent = 'HOW MANY SP?';
+  document.getElementById('cast-dice-row').innerHTML = '';
+  if (have < 1) {
+    document.getElementById('cast-result-line').textContent = 'You have no sorcery points left.';
+    setCastActions(`<button class="cast-btn-done" onclick="closeCastModal()">Close</button>`);
+    return;
+  }
+  document.getElementById('cast-result-line').textContent = `You have ${have} SP. Each one reduces the damage by 1d10.`;
+  const nums = Array.from({length: have}, (_, i) =>
+    `<button class="lir-num" onclick="entropyShieldRoll(${i+1})">${i+1} SP</button>`).join('');
+  setCastActions(`
+    <div style="width:100%;display:flex;align-items:center;gap:8px;justify-content:center;margin-bottom:8px;">
+      <span class="small-text">Incoming damage (optional)</span>
+      <input id="es-dmg" type="number" min="0" placeholder="dmg" style="width:76px;padding:6px;background:#14111f;border:1px solid rgba(155,89,182,0.6);border-radius:5px;color:var(--text-primary);font-size:15px;text-align:center;">
+    </div>
+    <div style="width:100%;display:grid;grid-template-columns:repeat(${Math.min(have,5)},1fr);gap:8px;">${nums}</div>`);
+}
+function entropyShieldRoll(n) {
+  const dmgEl = document.getElementById('es-dmg');
+  const incoming = dmgEl && dmgEl.value !== '' ? Math.max(0, parseInt(dmgEl.value) || 0) : null;
+  if (!spendSP(n, 'Entropy Shield')) return;
+  const rolls = Array.from({length: n}, () => d(10)), reduced = rolls.reduce((a, b) => a + b, 0);
+  const color = '#9b59b6';
+  document.getElementById('cast-phase-label').textContent = `${n}d10 · ${n} SP SPENT`;
+  document.getElementById('cast-result-line').textContent = '';
+  setCastActions('');
+  animateDiceRow(rolls.map(r => ({val: r, label: 'd10', sides: 10})), color).then(() => {
+    const through = incoming === null ? null : Math.max(0, incoming - reduced);
+    document.getElementById('cast-result-line').textContent = rolls.join(' + ') + (n > 1 ? ` = ${reduced}` : '');
+    showCastTotal(`−${reduced}`, incoming === null ? 'reduce the magical damage by this much' : `${incoming} damage → ${through} gets through`, '');
+    const apply = (through !== null && through > 0)
+      ? `<button class="cast-btn-hit" onclick="entropyShieldApply(${through})">Take ${through} damage</button>` : '';
+    setCastActions(`${apply}<button class="cast-btn-done" onclick="closeCastModal()">Done</button>`);
+  });
+}
+function entropyShieldApply(amount) {
+  const inp = document.getElementById('hp-change-val');
+  if (inp) { inp.value = amount; changeHP(-1); inp.value = ''; }
+  closeCastModal();
 }
 // Single source of truth for the button + pip + "(n/1)" counter — call after any change to
 // state.surgeCharge so all three stay in sync.
