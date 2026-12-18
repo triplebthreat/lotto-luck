@@ -3913,6 +3913,13 @@ function consumeSlotAtLevel(lvlNum) {
 
 function renderGenericSpells() {
   if (!activeMeta) return;
+  // Lotto has her own spell cards (hand-built + meta.extraSpells). The generic list is hidden for
+  // her, but building it anyway duplicated the element ids of her learned-spell cards, so clicking
+  // ℹ or Cast acted on the invisible copy. Keep it empty for her.
+  if (activeMeta.id === LOTTO_ID) {
+    ['generic-cantrips-list', 'generic-spells-list'].forEach(id => { const el = document.getElementById(id); if (el) el.innerHTML = ''; });
+    return;
+  }
   const spells = spellsForCharacter(activeMeta);
   const abil = spellcastingAbilityFor(activeMeta);
   const abilMod = effMod(abil);
