@@ -2583,6 +2583,7 @@ var SPELL_LIBRARY = {
   hold_person_wl:  { name:'Hold Person', icon:'🧊', level:2, classes:['warlock','bard','cleric','druid','wizard','sorcerer'], type:'save', saveAbility:'wis', action:'Action', range:'60ft', desc:'WIS save or a humanoid is paralyzed (save repeats each turn). Attacks within 5ft auto-crit. Concentration, 1 min. Upcast: +1 target per slot above 2nd.' },
   hunger_of_hadar: { name:'Hunger of Hadar', icon:'🕳️', level:3, classes:['warlock'], type:'save', saveAbility:'dex', dmgDice:'2d6', dmgType:'cold', action:'Action', range:'150ft', desc:'20ft sphere of void: blinding darkness, difficult terrain. 2d6 cold at start of turn inside; DEX save at end of turn or 2d6 acid. Concentration, 1 min.' },
   fear_spell:      { name:'Fear', icon:'😨', level:3, classes:['warlock','bard','wizard','sorcerer'], type:'save', saveAbility:'wis', action:'Action', range:'Self (30ft cone)', desc:'Creatures in a 30ft cone: WIS save or drop what they hold and become frightened, Dashing away from you. Concentration, 1 min.' },
+  haste_spell:     { name:'Haste', icon:'⚡', level:3, classes:['wizard','sorcerer'], type:'buff', action:'Action', range:'30ft', desc:'Willing creature: +2 AC, advantage on DEX saves, doubled speed, and one extra action each turn (one weapon attack, Dash, Disengage, Hide, or Use an Object). Concentration, 1 min. When it ends the target can\'t move or act for one turn.' },
 };
 
 function spellsForClass(clsKey) {
@@ -7907,13 +7908,23 @@ function applyLevelUp() {
     const findLibId = (name) => name ? (Object.entries(SPELL_LIBRARY).find(([,s]) =>
       s.name.toLowerCase() === name.toLowerCase() && (s.classes.includes('sorcerer') || s.classes.includes('wizard')))||[])[0] : null;
     [spellName, swapInName].forEach(nm => {
+      // Re-learning a spell she'd retired just brings its hand-built card back
+      if (nm && (activeMeta.retiredSpells||[]).some(r => r.toLowerCase() === nm.toLowerCase())) {
+        activeMeta.retiredSpells = activeMeta.retiredSpells.filter(r => r.toLowerCase() !== nm.toLowerCase());
+        return;
+      }
       const libId = findLibId(nm);
       if (libId && !(activeMeta.extraSpells||[]).includes(libId)) {
         activeMeta.extraSpells = (activeMeta.extraSpells||[]).concat(libId);
       }
     });
     const outId = findLibId(swapOutName);
-    if (outId) activeMeta.extraSpells = (activeMeta.extraSpells||[]).filter(id => id !== outId);
+    if (outId && (activeMeta.extraSpells||[]).includes(outId)) {
+      activeMeta.extraSpells = activeMeta.extraSpells.filter(id => id !== outId);
+    } else if (swapOutName && swapInName && !(activeMeta.retiredSpells||[]).includes(swapOutName)) {
+      // A hand-built spell (Sleep, Shield, ...) isn't in extraSpells — hide its card instead
+      activeMeta.retiredSpells = (activeMeta.retiredSpells||[]).concat(swapOutName);
+    }
     saveActiveMeta();
     renderLottoExtraSpells();
   }
@@ -8283,6 +8294,12 @@ function renderLottoExtraSpells() {
       <div class="spell-result-area" id="res-gs-${id}"></div>
       <div class="spell-desc-area" id="info-gs-${id}">${s.desc}</div>`;
     listEl.appendChild(div);
+  });
+  // Hand-built spells she has swapped away (meta.retiredSpells) stay in the HTML but are hidden
+  const retired = (activeMeta.retiredSpells || []).map(n => n.toLowerCase());
+  document.querySelectorAll('#lotto-spell-content .spell-entry:not(.lotto-extra-spell)').forEach(e => {
+    const nm = e.querySelector('.spell-name')?.textContent.trim().toLowerCase();
+    e.style.display = retired.includes(nm) ? 'none' : '';
   });
 }
 
