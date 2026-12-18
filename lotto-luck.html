@@ -746,13 +746,12 @@
     transition: all 0.15s;
   }
   .cast-btn-done:hover { box-shadow: 0 0 12px var(--cast-color,#c9a227); color:#fff; }
-  .lir-row {
-    text-align: left; padding: 7px 10px; font-family: 'Crimson Text', serif; font-size: 14px; line-height: 1.35;
-    background: #14111f; border: 1px solid rgba(192,57,43,0.45); border-radius: 5px;
-    color: var(--text-primary); cursor: pointer;
+  .lir-num {
+    padding: 11px 0; font-family: 'Cinzel', serif; font-size: 17px;
+    background: #14111f; border: 1px solid rgba(192,57,43,0.45); border-radius: 6px;
+    color: var(--accent-gold); cursor: pointer;
   }
-  .lir-row:hover { border-color: var(--cast-color,#c9a227); box-shadow: 0 0 8px var(--cast-color,#c9a227); }
-  .lir-row b { color: var(--accent-gold); font-family: 'Cinzel', serif; }
+  .lir-num:hover { border-color: var(--cast-color,#c9a227); box-shadow: 0 0 10px var(--cast-color,#c9a227); color: #fff; }
 
   /* ─── Switches tab ─── */
   .sw-row { display:flex; align-items:center; gap:12px; padding:10px 12px; border:1px solid var(--border-dim); border-radius:8px; background:var(--bg-raised); margin-bottom:8px; }
@@ -1439,7 +1438,7 @@
     </div>
     <hr class="divider">
     <div class="slot-label" style="margin-bottom:6px;">Inspiration</div>
-    <button class="inspiration-btn" id="inspiration-btn" onclick="toggleInspiration()">✦ No Inspiration</button>
+    <button class="inspiration-btn" id="inspiration-btn" onclick="toggleInspiration()" title="Holding Inspiration doesn't change your rolls. Spend it by tapping the roll pill (★ Inspiration = advantage) or with the Inspiration Reroll button after a roll.">✦ No Inspiration</button>
     <div class="small-text" style="margin-top:5px;">Granted by DM. Spend to gain advantage on one attack, save, or ability check.</div>
   </div>
 
@@ -1823,7 +1822,7 @@
         <span class="small-text" id="surge-charge-count">(1/1)</span>
       </div>
       <div class="small-text" style="margin-top:4px;margin-bottom:10px;">
-        <strong>Let It Ride</strong> (DM-granted) — once per short rest, as a Bonus Action: trigger a Wild Magic Surge. The percentile dice are two d10s: <strong>pick the tens or the ones die first</strong>, the other d10 rolls, then you <strong>choose the value</strong> of the die you picked.
+        <strong>Let It Ride</strong> (DM-granted) — once per short rest, as a Bonus Action: trigger a Wild Magic Surge. The percentile dice are two d10s: <strong>before rolling, pick the tens or the ones die and choose its number</strong>; then the other d10 rolls.
       </div>
     </div>
     <hr class="divider">
@@ -5592,7 +5591,14 @@ function rollSave(stat, mod) {
 var rollMode = 'normal';
 var advOnceSource = null;
 function grantAdvantageOnce(source) { advOnceSource = source; renderAdvPill(); }
-function cycleRollMode() { rollMode = rollMode==='normal' ? 'adv' : rollMode==='adv' ? 'dis' : 'normal'; renderAdvPill(); }
+// Pill order: Normal → (★ Inspiration, only while you hold it) → Advantage → Disadvantage → Normal.
+// Inspiration is never auto-spent: it only goes on the next roll if you stop on that step.
+function cycleRollMode() {
+  if (advOnceSource === 'Inspiration') { advOnceSource = null; rollMode = 'adv'; }
+  else if (rollMode === 'normal' && !advOnceSource && state.inspiration) { advOnceSource = 'Inspiration'; }
+  else rollMode = rollMode==='normal' ? 'adv' : rollMode==='adv' ? 'dis' : 'normal';
+  renderAdvPill();
+}
 function consumeRollMode() {
   let mode = rollMode, source = null;
   if (advOnceSource) {
@@ -5634,7 +5640,7 @@ function renderAdvPill() {
   const eff = advOnceSource ? (rollMode === 'dis' ? 'cancel' : 'adv') : rollMode;
   const cfg = {
     normal: { txt:'🎲 NORMAL',        color:'rgba(201,162,39,0.55)', bg:'rgba(20,17,32,0.92)' },
-    adv:    { txt:'⬆ ADVANTAGE' + (advOnceSource ? ` · ${advOnceSource}` : ''), color:'#2ecc71', bg:'rgba(18,40,26,0.95)' },
+    adv:    { txt: advOnceSource === 'Inspiration' ? '★ INSPIRATION · ADVANTAGE' : '⬆ ADVANTAGE' + (advOnceSource ? ` · ${advOnceSource}` : ''), color: advOnceSource === 'Inspiration' ? '#f1c40f' : '#2ecc71', bg: advOnceSource === 'Inspiration' ? 'rgba(48,40,10,0.95)' : 'rgba(18,40,26,0.95)' },
     dis:    { txt:'⬇ DISADVANTAGE',   color:'#e74c3c', bg:'rgba(42,16,20,0.95)' },
     cancel: { txt:`🎲 NORMAL · ${advOnceSource} cancels disadvantage`, color:'rgba(201,162,39,0.85)', bg:'rgba(20,17,32,0.95)' },
   }[eff];
@@ -5642,7 +5648,7 @@ function renderAdvPill() {
   el.style.color = cfg.color;
   el.style.borderColor = cfg.color;
   el.style.background = cfg.bg;
-  el.title = 'Click to cycle Normal → Advantage → Disadvantage. Applies to d20 rolls (checks, saves, weapon & spell attacks). Abilities like Tides of Chaos grant one-roll advantage automatically.';
+  el.title = 'Click to cycle Normal → ' + (state.inspiration ? '★ Inspiration (advantage, spends it) → ' : '') + 'Advantage → Disadvantage. Applies to d20 rolls (checks, saves, weapon & spell attacks). Abilities like Tides of Chaos grant one-roll advantage automatically.';
 }
 
 function rollCheck(name, mod) {
@@ -6051,10 +6057,11 @@ function toggleInspiration(){
   const btn = document.getElementById('inspiration-btn');
   btn.className = 'inspiration-btn' + (state.inspiration ? ' active' : '');
   btn.textContent = state.inspiration ? '★ Inspired!' : '✦ No Inspiration';
-  // Marking yourself Inspired queues advantage on your next roll (spending the inspiration);
-  // toggling it back off revokes the pending advantage.
-  if (state.inspiration) grantAdvantageOnce('Inspiration');
-  else if (advOnceSource === 'Inspiration') { advOnceSource = null; renderAdvPill(); }
+  // Being Inspired does NOT touch your rolls. Spend it on purpose: tap the roll pill to put it on
+  // the next roll (advantage), or use the ★ Inspiration Reroll button after seeing a roll.
+  // Dropping it (or toggling off) revokes any advantage that was queued from it.
+  if (!state.inspiration && advOnceSource === 'Inspiration') { advOnceSource = null; }
+  renderAdvPill();
   saveCharState();
 }
 
@@ -6088,17 +6095,14 @@ function syncSurgeUI() {
   const count = document.getElementById('surge-charge-count');
   if (count) count.textContent = on ? '(1/1)' : '(0/1)';
 }
-// While the use is spent but no outcome has been picked yet (popup closed by accident), clicking
-// the ability again reopens the options instead of rolling a new die.
-var _lirPending = null; // { which:'tens'|'ones' (the die YOU choose), rolled:0-9 (the other die) }
 function useVoluntarySurge() {
-  if (!state.surgeCharge) { if (_lirPending) letItRideOptions(); return; }
+  if (!state.surgeCharge) return;
   letItRide();
 }
 
 // Let It Ride (DM-granted, once per short rest): a Wild Magic Surge where the percentile dice are
-// two d10s. BEFORE rolling you commit to a die — tens or ones. The other d10 rolls, then you choose
-// the value of the die you committed to. The use is spent the moment the die is rolled.
+// two d10s. BEFORE anything rolls you pick a die (tens or ones) AND the number it shows; only then
+// does the other d10 roll. You never see the other die first, and the result is final.
 function surgeEntryFor(value) { return surgeTable.find(e => value >= e[0] && value <= e[1]) || surgeTable[surgeTable.length-1]; }
 function percentileValue(tens, ones) { const v = tens*10 + ones; return v === 0 ? 100 : v; } // tens/ones are 0-9; 00 = 100
 function lirDieLabel(isTens, v) { return isTens ? (v === 0 ? '00' : String(v*10)) : String(v); }
@@ -6107,45 +6111,32 @@ function letItRide() {
   document.getElementById('cast-spell-name').textContent = '🎰 Let It Ride';
   document.getElementById('cast-spell-sub').textContent = 'Bonus Action · Wild Magic Surge';
   document.getElementById('cast-phase-label').textContent = 'CHOOSE YOUR DIE';
-  document.getElementById('cast-result-line').textContent = 'Which d10 do you want to choose? The other one rolls.';
+  document.getElementById('cast-result-line').textContent = 'Which d10 do you want to set? The other one rolls.';
   setCastActions(`
-    <button class="cast-btn-done" onclick="letItRideRoll('tens')">I choose the TENS<br><span style="font-size:10px;">the ones die rolls</span></button>
-    <button class="cast-btn-done" onclick="letItRideRoll('ones')">I choose the ONES<br><span style="font-size:10px;">the tens die rolls</span></button>`);
+    <button class="cast-btn-done" onclick="letItRidePick('tens')">I set the TENS<br><span style="font-size:10px;">the ones die rolls</span></button>
+    <button class="cast-btn-done" onclick="letItRidePick('ones')">I set the ONES<br><span style="font-size:10px;">the tens die rolls</span></button>`);
 }
-function letItRideRoll(which) {
+function letItRidePick(which) {
+  const isTens = which === 'tens';
+  document.getElementById('cast-phase-label').textContent = isTens ? 'SET THE TENS DIE' : 'SET THE ONES DIE';
+  document.getElementById('cast-result-line').textContent = `Pick the number for your ${isTens ? 'tens' : 'ones'} die. The ${isTens ? 'ones' : 'tens'} die rolls once you do.`;
+  const nums = Array.from({length: 10}, (_, n) =>
+    `<button class="lir-num" onclick="letItRideRoll('${which}', ${n})">${lirDieLabel(isTens, n)}</button>`).join('');
+  setCastActions(`<div style="width:100%;display:grid;grid-template-columns:repeat(5,1fr);gap:8px;">${nums}</div>`);
+}
+function letItRideRoll(which, chosen) {
   const rolled = Math.floor(Math.random()*10);
-  state.surgeCharge = false; syncSurgeUI(); saveCharState(); // committed: the die is rolled
-  _lirPending = { which, rolled };
-  const rolledIsTens = which === 'ones';
-  document.getElementById('cast-phase-label').textContent = rolledIsTens ? 'TENS D10 ROLLS' : 'ONES D10 ROLLS';
+  const tens = which === 'tens' ? chosen : rolled;
+  const ones = which === 'ones' ? chosen : rolled;
+  const value = percentileValue(tens, ones);
+  state.surgeCharge = false; syncSurgeUI(); saveCharState(); // spent: the other die is cast
+  document.getElementById('cast-phase-label').textContent = 'PERCENTILE DICE';
   document.getElementById('cast-result-line').textContent = '';
   setCastActions('');
-  animateDiceRow([{val: lirDieLabel(rolledIsTens, rolled), sides:10}], SPELL_COLORS.chaos).then(letItRideOptions);
-}
-function letItRideOptions() {
-  if (!_lirPending) return;
-  const { which, rolled } = _lirPending;
-  const rolledIsTens = which === 'ones';
-  const color = SPELL_COLORS.chaos;
-  if (document.getElementById('cast-overlay').style.display !== 'flex') { // reopened after an accidental close
-    openCastModal(color);
-    document.getElementById('cast-spell-name').textContent = '🎰 Let It Ride';
-    document.getElementById('cast-spell-sub').textContent = 'Bonus Action · Wild Magic Surge';
-    document.getElementById('cast-phase-label').textContent = rolledIsTens ? 'TENS D10 ROLLED' : 'ONES D10 ROLLED';
-    document.getElementById('cast-dice-row').innerHTML = `<div class="cast-die-svg-wrap landed">${createDieSVG(10, lirDieLabel(rolledIsTens, rolled), color, false)}</div>`;
-  }
-  const rows = [];
-  for (let n = 0; n <= 9; n++) {
-    const v = rolledIsTens ? percentileValue(rolled, n) : percentileValue(n, rolled);
-    rows.push(`<button class="lir-row" onclick="letItRideFinish(${v})"><b>${v}</b> &nbsp;${surgeEntryFor(v)[2]}</button>`);
-  }
-  document.getElementById('cast-result-line').textContent = rolledIsTens
-    ? `Tens rolled ${lirDieLabel(true, rolled)} — you choose the ones d10`
-    : `Ones rolled ${rolled} — you choose the tens d10`;
-  setCastActions(`<div style="width:100%;display:flex;flex-direction:column;gap:5px;max-height:36vh;overflow-y:auto;">${rows.join('')}</div>`);
+  animateDiceRow([{val: lirDieLabel(true, tens), sides:10}, {val: lirDieLabel(false, ones), sides:10}], SPELL_COLORS.chaos)
+    .then(() => letItRideFinish(value));
 }
 function letItRideFinish(value) {
-  _lirPending = null;
   const entry = surgeEntryFor(value);
   document.getElementById('cast-result-line').textContent = `Let It Ride → ${value}`;
   showCastTotal(value, entry[2]);
