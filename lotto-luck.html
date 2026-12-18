@@ -744,6 +744,13 @@
     transition: all 0.15s;
   }
   .cast-btn-done:hover { box-shadow: 0 0 12px var(--cast-color,#c9a227); color:#fff; }
+  .lir-row {
+    text-align: left; padding: 7px 10px; font-family: 'Crimson Text', serif; font-size: 14px; line-height: 1.35;
+    background: #14111f; border: 1px solid rgba(192,57,43,0.45); border-radius: 5px;
+    color: var(--text-primary); cursor: pointer;
+  }
+  .lir-row:hover { border-color: var(--cast-color,#c9a227); box-shadow: 0 0 8px var(--cast-color,#c9a227); }
+  .lir-row b { color: var(--accent-gold); font-family: 'Cinzel', serif; }
 
   /* Chaos bolt type picker */
   .cb-type-btn {
@@ -1775,13 +1782,13 @@
       Once per long rest: advantage on one attack, check, or save. DM may force a Wild Magic Surge + recharge.
     </div>
     <div id="voluntary-surge-section" style="display:none;">
-      <div class="toc-toggle available" id="surge-charge-btn" onclick="useVoluntarySurge()">🌀 Voluntary Surge — AVAILABLE</div>
+      <div class="toc-toggle available" id="surge-charge-btn" onclick="useVoluntarySurge()">🎰 Let It Ride — AVAILABLE</div>
       <div style="display:flex;align-items:center;gap:8px;margin-top:6px;">
-        <div class="pip surge-pip on" id="surge-pip" onclick="useVoluntarySurge()" title="Click to spend and roll a surge">🌀</div>
+        <div class="pip surge-pip on" id="surge-pip" onclick="useVoluntarySurge()" title="Click to use Let It Ride">🎰</div>
         <span class="small-text" id="surge-charge-count">(1/1)</span>
       </div>
       <div class="small-text" style="margin-top:4px;margin-bottom:10px;">
-        Once per short rest, as a Bonus Action: voluntarily trigger a Wild Magic Surge (DM-granted).
+        <strong>Let It Ride</strong> (DM-granted) — once per short rest, as a Bonus Action: trigger a Wild Magic Surge. The percentile dice are two d10s: <strong>pick the tens or the ones die first</strong>, the other d10 rolls, then you <strong>choose the value</strong> of the die you picked.
       </div>
     </div>
     <hr class="divider">
@@ -2917,7 +2924,7 @@ var SUBCLASS_FEATURES = {
   'sorcerer|Wild Magic': [
     { level:1, name:'Wild Magic Surge', desc:'After casting a 1st-level+ sorcerer spell, the DM may have you roll a d20 — on a 1, roll on the Wild Magic Surge table (see the Wild Magic card).' },
     { level:1, name:'Tides of Chaos', desc:'Gain advantage on one attack roll, ability check, or save. Regains after a Wild Magic Surge or a long rest (tracked on your sheet).' },
-    { level:6, name:'Bend Luck', desc:'Reaction, 2 sorcery points: add or subtract 1d4 from another creature\'s attack roll, ability check, or save.' },
+    { level:6, name:'Bend Luck', use:'bendluck', desc:'Reaction, 2 sorcery points: add or subtract 1d4 from another creature\'s attack roll, ability check, or save.' },
   ],
   'cleric|Knowledge': [
     { level:1, name:'Blessings of Knowledge', desc:'Learn 2 languages and gain proficiency in 2 of: Arcana, History, Nature, Religion (proficiency doubles for those).' },
@@ -3510,6 +3517,8 @@ function renderClassFeatures() {
       <div class="slot-group" style="margin-bottom:10px;">
         <div class="slot-label">🏅 ${f.name} <span style="color:rgba(201,162,39,0.5);font-size:11px;">(${activeMeta.subclass}, lvl ${f.level})</span></div>
         <div class="small-text" style="margin-top:4px;">${f.desc}</div>
+        ${f.use ? `<div style="margin-top:6px;"><button class="btn btn-sm" onclick="useSubclassFeature('${f.use}')">Use (2 SP)</button></div>
+        <div class="spell-result-area" id="res-feat-${f.use}"></div>` : ''}
       </div>`).join('') + orderHtml;
   body.innerHTML = html;
   if (!html.trim()) card.style.display = 'none';
@@ -3521,6 +3530,29 @@ function toggleClassResource(key, idx) {
   state.classResources[key][idx] = !state.classResources[key][idx];
   renderClassFeatures();
   saveCharState();
+}
+
+// Subclass features with a button (SUBCLASS_FEATURES entries that carry a `use` key)
+function useSubclassFeature(key) {
+  if (key === 'bendluck') {
+    const have = (state.sp || []).filter(Boolean).length;
+    if (have < 2) {
+      showRes('feat-bendluck', `<div style="color:#e05050;font-family:'Cinzel',serif;font-size:12px;padding:4px 0;">⚠ Bend Luck costs 2 sorcery points — you have ${have}.</div>`);
+      return;
+    }
+    spendSP(2, 'Bend Luck');
+    const roll = d(4), color = '#9b59b6';
+    openCastModal(color);
+    document.getElementById('cast-spell-name').textContent = '🍀 Bend Luck';
+    document.getElementById('cast-spell-sub').textContent = 'Reaction · 2 SP · another creature you can see';
+    document.getElementById('cast-phase-label').textContent = 'BEND LUCK DIE';
+    animateDiceRow([{val:roll, label:'d4', sides:4}], color).then(() => {
+      document.getElementById('cast-result-line').textContent = `${roll}`;
+      showCastTotal(`±${roll}`, 'add it to or subtract it from their attack roll, check, or save', '');
+      setCastActions(`<button class="cast-btn-done" onclick="closeCastModal()">Done</button>`);
+      showRes('feat-bendluck', `<div class="small-text">Rolled ${roll} — add or subtract it (your choice). 2 SP spent.</div>`);
+    });
+  }
 }
 
 function useClassFeature(key) {
@@ -5865,18 +5897,81 @@ function renderVoluntarySurgeVis() {
 function syncSurgeUI() {
   const on = !!state.surgeCharge;
   const btn = document.getElementById('surge-charge-btn');
-  if (btn) { btn.className = 'toc-toggle ' + (on?'available':'used'); btn.textContent = on ? '🌀 Voluntary Surge — AVAILABLE' : '⏳ Voluntary Surge — USED (short rest)'; }
+  if (btn) { btn.className = 'toc-toggle ' + (on?'available':'used'); btn.textContent = on ? '🎰 Let It Ride — AVAILABLE' : '⏳ Let It Ride — USED (short rest)'; }
   const pip = document.getElementById('surge-pip');
   if (pip) pip.classList.toggle('on', on);
   const count = document.getElementById('surge-charge-count');
   if (count) count.textContent = on ? '(1/1)' : '(0/1)';
 }
+// While the use is spent but no outcome has been picked yet (popup closed by accident), clicking
+// the ability again reopens the options instead of rolling a new die.
+var _lirPending = null; // { which:'tens'|'ones' (the die YOU choose), rolled:0-9 (the other die) }
 function useVoluntarySurge() {
-  if (!state.surgeCharge) return;
-  state.surgeCharge = false;
-  syncSurgeUI();
-  saveCharState();
-  rollWildMagic();
+  if (!state.surgeCharge) { if (_lirPending) letItRideOptions(); return; }
+  letItRide();
+}
+
+// Let It Ride (DM-granted, once per short rest): a Wild Magic Surge where the percentile dice are
+// two d10s. BEFORE rolling you commit to a die — tens or ones. The other d10 rolls, then you choose
+// the value of the die you committed to. The use is spent the moment the die is rolled.
+function surgeEntryFor(value) { return surgeTable.find(e => value >= e[0] && value <= e[1]) || surgeTable[surgeTable.length-1]; }
+function percentileValue(tens, ones) { const v = tens*10 + ones; return v === 0 ? 100 : v; } // tens/ones are 0-9; 00 = 100
+function lirDieLabel(isTens, v) { return isTens ? (v === 0 ? '00' : String(v*10)) : String(v); }
+function letItRide() {
+  openCastModal(SPELL_COLORS.chaos);
+  document.getElementById('cast-spell-name').textContent = '🎰 Let It Ride';
+  document.getElementById('cast-spell-sub').textContent = 'Bonus Action · Wild Magic Surge';
+  document.getElementById('cast-phase-label').textContent = 'CHOOSE YOUR DIE';
+  document.getElementById('cast-result-line').textContent = 'Which d10 do you want to choose? The other one rolls.';
+  setCastActions(`
+    <button class="cast-btn-done" onclick="letItRideRoll('tens')">I choose the TENS<br><span style="font-size:10px;">the ones die rolls</span></button>
+    <button class="cast-btn-done" onclick="letItRideRoll('ones')">I choose the ONES<br><span style="font-size:10px;">the tens die rolls</span></button>`);
+}
+function letItRideRoll(which) {
+  const rolled = Math.floor(Math.random()*10);
+  state.surgeCharge = false; syncSurgeUI(); saveCharState(); // committed: the die is rolled
+  _lirPending = { which, rolled };
+  const rolledIsTens = which === 'ones';
+  document.getElementById('cast-phase-label').textContent = rolledIsTens ? 'TENS D10 ROLLS' : 'ONES D10 ROLLS';
+  document.getElementById('cast-result-line').textContent = '';
+  setCastActions('');
+  animateDiceRow([{val: lirDieLabel(rolledIsTens, rolled), sides:10}], SPELL_COLORS.chaos).then(letItRideOptions);
+}
+function letItRideOptions() {
+  if (!_lirPending) return;
+  const { which, rolled } = _lirPending;
+  const rolledIsTens = which === 'ones';
+  const color = SPELL_COLORS.chaos;
+  if (document.getElementById('cast-overlay').style.display !== 'flex') { // reopened after an accidental close
+    openCastModal(color);
+    document.getElementById('cast-spell-name').textContent = '🎰 Let It Ride';
+    document.getElementById('cast-spell-sub').textContent = 'Bonus Action · Wild Magic Surge';
+    document.getElementById('cast-phase-label').textContent = rolledIsTens ? 'TENS D10 ROLLED' : 'ONES D10 ROLLED';
+    document.getElementById('cast-dice-row').innerHTML = `<div class="cast-die-svg-wrap landed">${createDieSVG(10, lirDieLabel(rolledIsTens, rolled), color, false)}</div>`;
+  }
+  const rows = [];
+  for (let n = 0; n <= 9; n++) {
+    const v = rolledIsTens ? percentileValue(rolled, n) : percentileValue(n, rolled);
+    rows.push(`<button class="lir-row" onclick="letItRideFinish(${v})"><b>${v}</b> &nbsp;${surgeEntryFor(v)[2]}</button>`);
+  }
+  document.getElementById('cast-result-line').textContent = rolledIsTens
+    ? `Tens rolled ${lirDieLabel(true, rolled)} — you choose the ones d10`
+    : `Ones rolled ${rolled} — you choose the tens d10`;
+  setCastActions(`<div style="width:100%;display:flex;flex-direction:column;gap:5px;max-height:36vh;overflow-y:auto;">${rows.join('')}</div>`);
+}
+function letItRideFinish(value) {
+  _lirPending = null;
+  const entry = surgeEntryFor(value);
+  document.getElementById('cast-result-line').textContent = `Let It Ride → ${value}`;
+  showCastTotal(value, entry[2]);
+  setCastActions(`<button class="cast-btn-done" onclick="closeCastModal()">Done</button>`);
+  document.getElementById('surge-number').textContent = value;
+  const efEl = document.getElementById('surge-effect');
+  if (efEl) { efEl.textContent = entry[2]; efEl.className = 'surge-effect ' + (entry[3]==='dramatic'?'dramatic':entry[3]==='funny'?'funny':''); }
+  const noteEl = document.getElementById('surge-note');
+  if (noteEl) noteEl.textContent = `Let It Ride · roll ${entry[0]}–${entry[1]}`;
+  const dispEl = document.getElementById('surge-display');
+  if (dispEl) dispEl.style.display = 'block';
 }
 
 // ══════════════════════════════════════════════════
@@ -8264,8 +8359,9 @@ function castChaosBolt(level, isReroll) {
 // cards appended to her hand-built Leveled Spells list. Claiming a spell at level-up adds here.
 function renderLottoExtraSpells() {
   if (!activeMeta || activeMeta.id !== LOTTO_ID) return;
-  const listEl = document.querySelector('#lotto-spell-content .spell-list');
-  if (!listEl) return;
+  // First .spell-list on her card is Cantrips, second is Leveled Spells
+  const [cantripListEl, leveledListEl] = document.querySelectorAll('#lotto-spell-content .spell-list');
+  if (!cantripListEl || !leveledListEl) return;
   document.querySelectorAll('.lotto-extra-spell').forEach(e => e.remove());
   const maxLv = maxCastableLevel(activeMeta) || 1;
   (activeMeta.extraSpells || []).forEach(id => {
@@ -8293,7 +8389,7 @@ function renderLottoExtraSpells() {
       </div>
       <div class="spell-result-area" id="res-gs-${id}"></div>
       <div class="spell-desc-area" id="info-gs-${id}">${s.desc}</div>`;
-    listEl.appendChild(div);
+    (s.level === 0 ? cantripListEl : leveledListEl).appendChild(div);
   });
   // Hand-built spells she has swapped away (meta.retiredSpells) stay in the HTML but are hidden
   const retired = (activeMeta.retiredSpells || []).map(n => n.toLowerCase());
