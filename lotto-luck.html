@@ -4955,6 +4955,7 @@ function saveCharState() {
     inventory: JSON.parse(JSON.stringify(state.inventory)),
     equipSlots: {...state.equipSlots},
     itemBonuses: {...(state.itemBonuses||{})},
+    itemEffectMemory: JSON.parse(JSON.stringify(state.itemEffectMemory||{})),
     attuned: (state.attuned||[]).slice(),
     classResources: JSON.parse(JSON.stringify(state.classResources||{})),
   };
@@ -5155,6 +5156,31 @@ function leaveParty() {
   openPartyModal();
 }
 
+// The DM writes our HP directly from the GM tool. Damage they apply uses up temp HP first, exactly
+// like damage taken on the sheet; the adjusted HP is then pushed back, so the DM's dashboard shows
+// the true post-temp-HP value. Healing only ever restores real HP.
+function adoptDmHp(remote) {
+  if (remote == null || typeof state === 'undefined' || !state || remote === state.hp) return;
+  const delta = remote - state.hp;
+  let newHp = Math.max(0, Math.min(state.hpMax, remote));
+  let absorbed = 0;
+  if (delta < 0 && (state.tempHp || 0) > 0) {
+    absorbed = Math.min(-delta, state.tempHp);
+    state.tempHp -= absorbed;
+    newHp = Math.max(0, Math.min(state.hpMax, state.hp - (-delta - absorbed)));
+  }
+  state.hp = newHp;
+  if (absorbed) {
+    const tempEl = document.getElementById('temp-hp');
+    if (tempEl) tempEl.value = state.tempHp;
+    updateTempHP();
+  }
+  updateHPDisplay();
+  partyToast(delta < 0
+    ? `⚔ DM: you take ${-delta} damage${absorbed ? ` (${absorbed} absorbed by temp HP)` : ''} — HP ${state.hp}/${state.hpMax}${state.tempHp ? ` +${state.tempHp} temp` : ''}`
+    : `✨ DM: you regain ${delta} HP — ${state.hp}/${state.hpMax}`);
+}
+
 function subscribeToParty(code) {
   if (partyMembersListener) fbDb.ref(`parties/${code}/members`).off('value', partyMembersListener);
   document.getElementById('party-btn-label').textContent = code;
@@ -5164,16 +5190,7 @@ function subscribeToParty(code) {
   // ── DM → player: adopt HP changes the DM applies from the GM tool ──
   if (partyHpListener && partyHpRef) partyHpRef.off('value', partyHpListener);
   partyHpRef = fbDb.ref(`parties/${code}/members/${partyUid}/hp`);
-  partyHpListener = snap => {
-    const remote = snap.val();
-    if (remote == null || typeof state === 'undefined' || !state || remote === state.hp) return;
-    const delta = remote - state.hp;
-    state.hp = Math.max(0, Math.min(state.hpMax, remote));
-    updateHPDisplay();
-    partyToast(delta < 0
-      ? `⚔ DM: you take ${-delta} damage — HP ${state.hp}/${state.hpMax}`
-      : `✨ DM: you regain ${delta} HP — ${state.hp}/${state.hpMax}`);
-  };
+  partyHpListener = snap => adoptDmHp(snap.val());
   partyHpRef.on('value', partyHpListener);
 
   // ── DM → player: handout notifications ──
@@ -6532,10 +6549,7 @@ function openEquipPicker(itemIdx) {
     row.onmouseleave = () => row.style.background = '';
     row.onclick = () => {
       popup.remove();
-      state.equipSlots[key] = item.name;
-      saveCharState();
-      renderInventory();
-      renderWeaponAttacks();
+      equipItemToSlot(key, item.name);
       openBonusEditor(key, item.name);
     };
     popup.appendChild(row);
@@ -6601,19 +6615,51 @@ function renderAttunement() {
   }
 }
 
+// Re-run everything that depends on equipped-item effects, so a change shows up on the sheet
+// immediately (ability scores + modifiers, saves, skills, initiative, AC, spell attack/DC, weapon
+// attacks, the pack list and body map) instead of only after a reload.
+function refreshEquipmentEffects() {
+  applyItemBonuses();
+  renderAbilityScores();
+  renderSkillsAndSaves();
+  renderWeaponAttacks();
+  if (typeof renderGenericSpells === 'function') renderGenericSpells();
+  renderInventory();
+  renderBodyMap();
+  renderBonusSummary();
+  saveCharState();
+}
+// An item's effects are remembered by item name, so taking an item off and putting it back on
+// restores them instead of making you re-enter them.
+function rememberItemEffects(itemName, slotKey) {
+  if (!itemName) return;
+  if (!state.itemEffectMemory) state.itemEffectMemory = {};
+  const effects = itemEffectsForSlot(slotKey);
+  if (effects.length) state.itemEffectMemory[itemName] = effects.map(e => ({...e}));
+  else delete state.itemEffectMemory[itemName];
+}
+function equipItemToSlot(slotKey, itemName) {
+  const previous = state.equipSlots[slotKey];
+  if (previous && previous !== itemName) rememberItemEffects(previous, slotKey); // keep the replaced item's effects for later
+  state.equipSlots[slotKey] = itemName;
+  const remembered = (state.itemEffectMemory || {})[itemName];
+  if (!state.itemBonuses) state.itemBonuses = {};
+  if (remembered && remembered.length) state.itemBonuses[slotKey] = remembered.map(e => ({...e}));
+  else delete state.itemBonuses[slotKey];
+  refreshEquipmentEffects();
+}
+
 function unequipSlot(slotKey) {
   if(!state.equipSlots[slotKey]) return;
   if(!confirm(`Unequip "${state.equipSlots[slotKey]}" from ${SLOT_META[slotKey]?.label || slotKey}?`)) return;
+  rememberItemEffects(state.equipSlots[slotKey], slotKey);
   state.equipSlots[slotKey] = '';
   delete state.itemBonuses[slotKey];
   // Remove attunement if attuned
   const ai = (state.attuned||[]).indexOf(slotKey);
   if(ai >= 0) state.attuned.splice(ai, 1);
-  saveCharState();
-  renderInventory();
-  applyItemBonuses();
+  refreshEquipmentEffects();
   renderAttunement();
-  renderWeaponAttacks();
   const ed = document.getElementById('equip-bonus-editor');
   if(ed) ed.style.display = 'none';
 }
@@ -6752,12 +6798,11 @@ function addItemBonus() {
   if(isAdvantage && effects.some(b => b.type === type)) return;
   effects.push({ type, val });
   state.itemBonuses[slotKey] = effects;
+  rememberItemEffects(state.equipSlots[slotKey], slotKey);
   document.getElementById('bonus-type-select').value = '';
   document.getElementById('bonus-value-input').value = '';
   updateBonusEditor();
-  saveCharState();
-  applyItemBonuses();
-  renderInventory();
+  refreshEquipmentEffects();
   renderBonusEditorList();
 }
 
@@ -6769,9 +6814,8 @@ function removeItemBonus(index) {
   effects.splice(index, 1);
   if(effects.length) state.itemBonuses[slotKey] = effects;
   else delete state.itemBonuses[slotKey];
-  saveCharState();
-  applyItemBonuses();
-  renderInventory();
+  rememberItemEffects(state.equipSlots[slotKey], slotKey);
+  refreshEquipmentEffects();
   renderBonusEditorList();
 }
 
